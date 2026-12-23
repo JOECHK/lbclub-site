@@ -6,7 +6,7 @@ import { vReveal } from '../directives/reveal'
   <section id="about" class="section container">
     <div class="about-grid">
       <div v-reveal class="about-sticky reveal">
-        <p class="section-index">03 / ABOUT</p>
+        <p class="section-index">04 / ABOUT</p>
         <h2 class="section-title">关于我</h2>
       </div>
 

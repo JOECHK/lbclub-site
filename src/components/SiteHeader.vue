@@ -5,6 +5,7 @@ const links = [
   { id: 'home', label: '首页' },
   { id: 'posts', label: '文章' },
   { id: 'projects', label: '项目' },
+  { id: 'boardgames', label: '桌游' },
   { id: 'about', label: '关于' },
 ]
 

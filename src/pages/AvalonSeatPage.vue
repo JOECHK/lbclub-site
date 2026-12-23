@@ -1,0 +1,436 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Peer from 'peerjs'
+import type { DataConnection } from 'peerjs'
+import AvalonTopBar from '../components/AvalonTopBar.vue'
+import {
+  getPlayerRow,
+  hostPeerId,
+  type MissionChoice,
+  type PlayerView,
+} from '../avalon/engine'
+import { isHostMessage, type ClientAction } from '../avalon/protocol'
+import { ROLE_ART } from '../avalon/roleArt'
+
+const props = defineProps<{ roomCode: string; seat: number; seatKey: string }>()
+
+const view = ref<PlayerView | null>(null)
+const connectionState = ref<'connecting' | 'connected' | 'reconnecting' | 'waiting' | 'error'>('connecting')
+const connectionMessage = ref('正在连接房主…')
+const notice = ref('')
+const yourName = ref('')
+const selectedTeam = ref<number[]>([])
+const selectedTarget = ref<number | null>(null)
+let nameTouched = false
+
+let peer: Peer | null = null
+let conn: DataConnection | null = null
+let retryTimer: number | null = null
+let disposed = false
+
+const client = computed(() => view.value?.state ?? null)
+const myPlayer = computed(() => client.value?.players[props.seat] ?? null)
+const knowledgeLists = computed(() => view.value?.role?.knowledge.filter((item) => item.seats.length > 0) ?? [])
+const isLeader = computed(() => client.value?.phase === 'team' && client.value.leader === props.seat)
+const requiredTeam = computed(() => {
+  if (!client.value) return 0
+  return getPlayerRow(client.value.count).sizes[Math.max(0, client.value.round - 1)] ?? 0
+})
+const isMissionMember = computed(() => !!client.value && client.value.team.includes(props.seat))
+
+const connectionText = computed(() => {
+  if (connectionState.value === 'connected') return '已连接房主'
+  if (connectionState.value === 'waiting') return '等待房间开机'
+  if (connectionState.value === 'error') return '连接失败'
+  if (connectionState.value === 'reconnecting') return '重新连接中…'
+  return '正在入座…'
+})
+
+function seatLabel(seat: number): string {
+  return String(seat + 1).padStart(2, '0')
+}
+
+function seatName(seat: number): string {
+  return client.value?.players[seat]?.name ?? `座位 ${seat + 1}`
+}
+
+function sendAction(action: ClientAction) {
+  if (!conn || !conn.open) {
+    notice.value = '与房主的连接断开了，正在重试…'
+    return
+  }
+  notice.value = ''
+  conn.send(action)
+}
+
+function handleHostMessage(raw: unknown) {
+  if (!isHostMessage(raw)) return
+  if (raw.type === 'error') {
+    notice.value = raw.message
+    return
+  }
+  view.value = raw.view
+  connectionState.value = 'connected'
+  connectionMessage.value = ''
+  notice.value = ''
+  if (!nameTouched && !yourName.value) {
+    yourName.value = raw.view.state.players[props.seat]?.name ?? ''
+  }
+}
+
+function scheduleReconnect() {
+  if (disposed || retryTimer !== null) return
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null
+    connect()
+  }, 1600)
+}
+
+function connect() {
+  if (disposed) return
+  if (retryTimer !== null) {
+    window.clearTimeout(retryTimer)
+    retryTimer = null
+  }
+  if (peer) {
+    try {
+      peer.destroy()
+    } catch {
+      // A destroyed peer is already enough.
+    }
+  }
+  conn = null
+  connectionState.value = view.value ? 'reconnecting' : 'connecting'
+  if (!view.value) connectionMessage.value = '正在连接房主，请保持这个页面打开…'
+
+  const current = new Peer({ debug: 0 })
+  peer = current
+  current.on('open', () => {
+    if (current !== peer) return
+    const dataConnection = current.connect(hostPeerId(props.roomCode), { reliable: true })
+    conn = dataConnection
+    dataConnection.on('open', () => {
+      if (current !== peer) return
+      connectionState.value = 'connected'
+      connectionMessage.value = ''
+      dataConnection.send({
+        type: 'hello',
+        room: props.roomCode,
+        seat: props.seat,
+        key: props.seatKey,
+        name: yourName.value.trim() || undefined,
+      } satisfies ClientAction)
+    })
+    dataConnection.on('data', (data: unknown) => {
+      if (current === peer) handleHostMessage(data)
+    })
+    dataConnection.on('close', () => {
+      if (current !== peer) return
+      connectionState.value = 'reconnecting'
+      connectionMessage.value = '与房主的连接断开了，正在重连…'
+      scheduleReconnect()
+    })
+    dataConnection.on('error', () => {
+      if (current !== peer) return
+      connectionState.value = 'reconnecting'
+      connectionMessage.value = '连接有点不稳，正在重连…'
+      scheduleReconnect()
+    })
+  })
+  current.on('error', (error) => {
+    if (current !== peer || disposed) return
+    if (error.type === 'peer-unavailable') {
+      connectionState.value = 'waiting'
+      connectionMessage.value = '还没找到这个房间。请确认房主大屏开着，正在自动重试…'
+    } else if (error.type === 'browser-incompatible') {
+      connectionState.value = 'error'
+      connectionMessage.value = '当前浏览器不支持 WebRTC，请换用新版 Chrome 或 Edge。'
+      return
+    } else {
+      connectionState.value = 'reconnecting'
+      connectionMessage.value = '连接有点不稳，正在重连…'
+    }
+    scheduleReconnect()
+  })
+  current.on('disconnected', () => {
+    if (current !== peer || disposed) return
+    try {
+      current.reconnect()
+    } catch {
+      scheduleReconnect()
+    }
+  })
+}
+
+function saveName() {
+  const name = yourName.value.replace(/\s+/g, ' ').trim().slice(0, 12)
+  if (!name) return
+  yourName.value = name
+  nameTouched = true
+  try {
+    window.localStorage.setItem('lbclub-avalon-name', name)
+  } catch {
+    // Private mode can refuse storage; a name is still sent for this session.
+  }
+  sendAction({ type: 'rename', name })
+}
+
+function acknowledge() {
+  sendAction({ type: 'ackRole' })
+}
+
+function toggleTeam(seat: number) {
+  if (selectedTeam.value.includes(seat)) {
+    selectedTeam.value = selectedTeam.value.filter((item) => item !== seat)
+  } else if (selectedTeam.value.length < requiredTeam.value) {
+    selectedTeam.value = [...selectedTeam.value, seat]
+  }
+}
+
+function submitTeam() {
+  sendAction({ type: 'selectTeam', team: [...selectedTeam.value] })
+}
+
+function vote(approve: boolean) {
+  sendAction({ type: 'vote', approve })
+}
+
+function playMission(choice: MissionChoice) {
+  sendAction({ type: 'mission', choice })
+}
+
+function submitAssassination() {
+  if (selectedTarget.value === null) return
+  sendAction({ type: 'assassinate', target: selectedTarget.value })
+}
+
+watch(
+  () => (client.value ? `${client.value.phase}|${client.value.round}|${client.value.leader}` : ''),
+  () => {
+    selectedTeam.value = []
+    selectedTarget.value = null
+  },
+)
+
+onMounted(() => {
+  try {
+    window.localStorage.setItem(
+      'lbclub-avalon-last-seat',
+      JSON.stringify({ code: props.roomCode, seat: props.seat, key: props.seatKey }),
+    )
+    const storedName = window.localStorage.getItem('lbclub-avalon-name')
+    if (storedName) {
+      yourName.value = storedName
+      nameTouched = true
+    }
+  } catch {
+    // Storage is optional convenience only.
+  }
+  connect()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  if (retryTimer !== null) window.clearTimeout(retryTimer)
+  conn?.close()
+  peer?.destroy()
+  peer = null
+})
+</script>
+
+<template>
+  <div class="ag-page ag-seat-page">
+    <AvalonTopBar label="MY SEAT" />
+
+    <main class="container ag-seat-main">
+      <header class="ag-seat-head">
+        <div>
+          <span class="ag-seat-pill">座位 {{ seatLabel(seat) }}</span>
+          <p>房间 {{ roomCode }} · {{ connectionText }}</p>
+        </div>
+        <span class="ag-connection-dot" :class="connectionState"></span>
+      </header>
+
+      <p v-if="notice" class="ag-notice" role="status">{{ notice }}</p>
+
+      <section v-if="!client" class="ag-center-card">
+        <p class="ag-spinner">◌</p>
+        <p class="section-index">TAKING YOUR SEAT</p>
+        <h1>正在入座…</h1>
+        <p>{{ connectionMessage }}</p>
+        <button v-if="connectionState === 'error'" class="btn btn-primary" type="button" @click="connect">重新连接</button>
+      </section>
+
+      <template v-else>
+        <div v-if="connectionState !== 'connected'" class="ag-reconnect-banner">{{ connectionMessage || '正在重新连接房主…' }}</div>
+
+        <section v-if="client.phase === 'lobby'" class="ag-seat-section">
+          <p class="ag-mini-index">WELCOME TO THE ROUND TABLE</p>
+          <h1>你已入座，等房主开始</h1>
+          <p class="ag-stage-lead">
+            你的座位是 <strong>{{ seatLabel(seat) }} 号</strong> · 本局 {{ client.count }} 人。<br />
+            房主点击“开始发牌”后，这里会显示只属于你的身份牌。
+          </p>
+          <div class="ag-name-row">
+            <label for="ag-seat-name">你的称呼</label>
+            <div>
+              <input id="ag-seat-name" v-model="yourName" maxlength="12" autocomplete="off" @keyup.enter="saveName" />
+              <button type="button" class="ag-small-btn" @click="saveName">保存</button>
+            </div>
+          </div>
+          <p class="ag-fineprint">别把手机递给别人看。身份只会出现在这台设备上。</p>
+        </section>
+
+        <section v-else-if="client.phase === 'reveal' && view?.role" class="ag-seat-section ag-role-reveal">
+          <p class="ag-mini-index">ROUND 1 · YOUR SECRET ROLE</p>
+          <h1>只给你看</h1>
+          <article class="ag-role-card" :class="view.role.camp">
+            <div class="ag-role-portrait">
+              <img :src="ROLE_ART[view.role.id]" :alt="view.role.name" />
+            </div>
+            <div class="ag-role-card-top">
+              <span>{{ view.role.camp === 'good' ? 'GOOD / 好人阵营' : 'EVIL / 坏人阵营' }}</span>
+              <span>{{ view.role.en }}</span>
+            </div>
+            <h2>{{ view.role.name }}</h2>
+            <p>{{ view.role.summary }}</p>
+            <blockquote>{{ view.role.hint }}</blockquote>
+            <div v-if="knowledgeLists.length" class="ag-knowledge">
+              <p v-for="item in knowledgeLists" :key="item.label">
+                <strong>{{ item.label }}</strong>
+                <span v-for="seatNo in item.seats" :key="seatNo" class="ag-knowledge-seat">
+                  {{ seatLabel(seatNo) }} · {{ seatName(seatNo) }}
+                </span>
+              </p>
+            </div>
+            <p v-else class="ag-knowledge-empty">这张身份牌没有额外的开局信息。</p>
+          </article>
+          <button class="btn btn-primary ag-ack-btn" type="button" :disabled="myPlayer?.ready" @click="acknowledge">
+            {{ myPlayer?.ready ? '✓ 已确认 · 等待其他玩家' : '我已记住，进入讨论 →' }}
+          </button>
+          <p class="ag-warn-line">看完请收起手机，别让身边的人看到屏幕。</p>
+        </section>
+
+        <section v-else-if="client.phase === 'team' && isLeader" class="ag-seat-section">
+          <p class="ag-mini-index">ROUND {{ client.round }} / 5 · YOU ARE THE LEADER</p>
+          <h1>轮到你选人</h1>
+          <p class="ag-stage-lead">
+            你是第 {{ client.round }} 次任务的队长。请选出 <strong>{{ requiredTeam }}</strong> 名队员。
+          </p>
+          <div class="ag-pick-grid">
+            <button
+              v-for="player in client.players"
+              :key="player.seat"
+              type="button"
+              class="ag-pick-btn"
+              :class="{ picked: selectedTeam.includes(player.seat), self: player.seat === seat }"
+              @click="toggleTeam(player.seat)"
+            >
+              <span>{{ player.avatar }}</span>
+              <strong>{{ seatLabel(player.seat) }} · {{ player.name }}</strong>
+              <small>{{ player.seat === seat ? '你自己' : player.connected ? '在线' : '离线' }}</small>
+            </button>
+          </div>
+          <div class="ag-pick-footer">
+            <strong>{{ selectedTeam.length }} / {{ requiredTeam }} 已选</strong>
+            <button class="btn btn-primary" type="button" :disabled="selectedTeam.length !== requiredTeam" @click="submitTeam">
+              提交队伍 <span>→</span>
+            </button>
+          </div>
+          <p v-if="client.rejectCount >= 4" class="ag-warn-strip">本轮已连续否决 4 次：你的队伍直接进入任务，不用投票。</p>
+        </section>
+
+        <section v-else-if="client.phase === 'team'" class="ag-seat-section">
+          <p class="ag-mini-index">ROUND {{ client.round }} / 5 · TEAM BUILDING</p>
+          <h1>等 {{ seatName(client.leader) }} 队长选人</h1>
+          <p class="ag-stage-lead">
+            第 {{ client.round }} 次任务需要 <strong>{{ requiredTeam }}</strong> 名队员。队长正在手机上挑选。
+          </p>
+          <div v-if="client.rejectCount > 0" class="ag-warn-strip">连续否决 {{ client.rejectCount }} / 4</div>
+        </section>
+
+        <section v-else-if="client.phase === 'vote'" class="ag-seat-section">
+          <p class="ag-mini-index">ROUND {{ client.round }} / 5 · TEAM VOTE</p>
+          <h1>请投出你的一票</h1>
+          <p class="ag-stage-lead">队长 {{ seatName(client.leader) }} 提名了这支队伍：</p>
+          <div class="ag-team-strip">
+            <span v-for="seatNo in client.team" :key="seatNo">{{ client.players[seatNo].avatar }} {{ seatLabel(seatNo) }} · {{ client.players[seatNo].name }}</span>
+          </div>
+          <div v-if="view?.yourVote === null" class="ag-vote-buttons">
+            <button type="button" class="btn btn-primary" @click="vote(true)">赞成</button>
+            <button type="button" class="btn btn-ghost" @click="vote(false)">反对</button>
+          </div>
+          <p v-else class="ag-your-vote">你已投票：<strong>{{ view?.yourVote ? '赞成' : '反对' }}</strong>，等其他人…</p>
+          <p class="ag-progress-text">已投 {{ client.voteCount }} / {{ client.count }}</p>
+        </section>
+
+        <section v-else-if="client.phase === 'mission'" class="ag-seat-section">
+          <p class="ag-mini-index">ROUND {{ client.round }} / 5 · MISSION</p>
+          <h1>第 {{ client.round }} 次任务</h1>
+          <div class="ag-team-strip">
+            <span v-for="seatNo in client.team" :key="seatNo">{{ client.players[seatNo].avatar }} {{ seatLabel(seatNo) }} · {{ client.players[seatNo].name }}</span>
+          </div>
+          <template v-if="isMissionMember && view?.yourMissionChoice === null">
+            <p class="ag-stage-lead">你是任务队员。请选择要交出的任务牌：</p>
+            <div class="ag-mission-buttons">
+              <button type="button" class="btn btn-primary" @click="playMission('success')">成功</button>
+              <button v-if="view?.role?.camp === 'evil'" type="button" class="btn ag-btn-fail" @click="playMission('fail')">失败</button>
+            </div>
+            <p v-if="view?.role?.camp !== 'evil'" class="ag-fineprint">你是好人阵营，只能交“成功”。</p>
+          </template>
+          <p v-else-if="isMissionMember" class="ag-your-vote">
+            你已提交：<strong>{{ view?.yourMissionChoice === 'success' ? '成功' : '失败' }}</strong>，等其他人…
+          </p>
+          <p v-else class="ag-stage-lead">你不在这次任务的队伍里，安静等待结果。</p>
+          <p class="ag-progress-text">任务牌已提交 {{ client.missionSubmittedCount }} / {{ client.team.length }}</p>
+        </section>
+
+        <section v-else-if="client.phase === 'assassination'" class="ag-seat-section">
+          <p class="ag-mini-index">FINAL ACT · ASSASSINATION</p>
+          <h1>三次任务成功，进入刺杀</h1>
+          <template v-if="view?.role?.camp === 'evil'">
+            <p class="ag-stage-lead">你是邪恶阵营。请与队友在手机上共同决定：谁才是梅林？</p>
+            <div class="ag-pick-grid">
+              <button
+                v-for="player in client.players"
+                :key="player.seat"
+                type="button"
+                class="ag-pick-btn"
+                :class="{ picked: selectedTarget === player.seat }"
+                :disabled="player.seat === seat"
+                @click="selectedTarget = player.seat"
+              >
+                <span>{{ player.avatar }}</span>
+                <strong>{{ seatLabel(player.seat) }} · {{ player.name }}</strong>
+                <small>{{ player.seat === seat ? '这是你' : '指认梅林' }}</small>
+              </button>
+            </div>
+            <button class="btn btn-primary ag-ack-btn" type="button" :disabled="selectedTarget === null" @click="submitAssassination">
+              指认 {{ selectedTarget === null ? '梅林' : seatName(selectedTarget) }} <span>→</span>
+            </button>
+          </template>
+          <p v-else class="ag-stage-lead">邪恶阵营正在黑暗中指认梅林。请屏住呼吸，等待最后的答案。</p>
+        </section>
+
+        <section v-else-if="client.phase === 'ended'" class="ag-seat-section ag-seat-ending">
+          <p class="ag-mini-index">GAME OVER</p>
+          <h1>{{ client.winner === 'good' ? '好人阵营获胜' : '坏人阵营获胜' }}</h1>
+          <p v-if="client.assassinHit === true" class="ag-stage-lead">
+            {{ seatName(client.assassinTarget ?? 0) }} 被指认为梅林——猜中了。坏人翻盘。
+          </p>
+          <p v-else-if="client.assassinHit === false" class="ag-stage-lead">
+            {{ seatName(client.assassinTarget ?? 0) }} 不是梅林。梅林活了下来，好人获胜。
+          </p>
+          <p v-else class="ag-stage-lead">三次任务失败，坏人完成了破坏。</p>
+          <div class="ag-seat-self-role">
+            <small>你的身份</small>
+            <strong>{{ view?.role?.name }} · {{ view?.role?.en }}</strong>
+          </div>
+          <p class="ag-progress-text">本局身份已公开 · 等房主开下一局</p>
+          <a class="btn btn-ghost" href="#boardgames">回到桌面游戏角</a>
+        </section>
+
+      </template>
+    </main>
+  </div>
+</template>

@@ -5,7 +5,7 @@ import { vReveal } from '../directives/reveal'
 <template>
   <section id="contact" class="contact-wrap container">
     <div v-reveal class="contact-card reveal">
-      <p class="section-index">04 / CONTACT</p>
+      <p class="section-index">05 / CONTACT</p>
       <h2>有想法，就来聊聊。</h2>
       <p>不管是前端技术、硬件折腾，还是单纯想打个招呼，都欢迎。</p>
       <div class="contact-actions">
