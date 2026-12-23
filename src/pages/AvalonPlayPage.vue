@@ -4,34 +4,32 @@ import AvalonTopBar from '../components/AvalonTopBar.vue'
 import { PLAYER_ROWS, makeRoomCode } from '../avalon/engine'
 import { ROLE_ART } from '../avalon/roleArt'
 
-interface SavedSeat {
+interface SavedInvite {
   code: string
-  seat: number
-  key: string
 }
 
 const selectedCount = ref(5)
-const savedSeat = ref<SavedSeat | null>(null)
+const savedInvite = ref<SavedInvite | null>(null)
 
 function createRoom() {
   const code = makeRoomCode()
   window.location.hash = `#/avalon/room/${code}?n=${selectedCount.value}`
 }
 
-function resumeSeat() {
-  if (!savedSeat.value) return
-  window.location.hash = `#/avalon/seat/${savedSeat.value.code}/${savedSeat.value.seat + 1}?key=${encodeURIComponent(savedSeat.value.key)}`
+function resumeInvite() {
+  if (!savedInvite.value) return
+  window.location.hash = `#/avalon/join/${savedInvite.value.code}`
 }
 
 onMounted(() => {
   try {
-    const raw = window.localStorage.getItem('lbclub-avalon-last-seat')
+    const raw = window.localStorage.getItem('lbclub-avalon-last-invite')
     if (raw) {
-      const value = JSON.parse(raw) as SavedSeat
-      if (value.code && Number.isInteger(value.seat) && value.key) savedSeat.value = value
+      const value = JSON.parse(raw) as SavedInvite
+      if (typeof value.code === 'string' && /^[A-Z0-9]{4,10}$/.test(value.code)) savedInvite.value = value
     }
   } catch {
-    savedSeat.value = null
+    savedInvite.value = null
   }
 })
 </script>
@@ -74,7 +72,7 @@ onMounted(() => {
           <div class="ag-panel-head">
             <p class="ag-mini-index">01 / CREATE</p>
             <h2>开一个新房间</h2>
-            <p>选好人数，打开房间大屏。每位玩家的手机都会有一个专属座位二维码。</p>
+            <p>选好人数，打开房间大屏。全桌共用一个邀请二维码，每位玩家扫码后自动分配一个空位。</p>
           </div>
 
           <fieldset class="ag-count-field">
@@ -113,12 +111,12 @@ onMounted(() => {
           <h2>怎么开局</h2>
           <ol class="ag-howto">
             <li><span>1</span><div><strong>电脑开房间</strong><p>选 5–10 人，把房间大屏留在电脑上。</p></div></li>
-            <li><span>2</span><div><strong>扫码入座</strong><p>每个座位一个专属二维码。手机扫完就锁定座位，不能偷看别人的身份。</p></div></li>
+            <li><span>2</span><div><strong>扫码入座</strong><p>全桌只有一个邀请二维码，手机扫码后自动分配空位；身份只发到各自手机，不会出现在大屏上。</p></div></li>
             <li><span>3</span><div><strong>按提示走完一夜</strong><p>看身份 → 组队 → 投票 → 出任务牌 → 刺杀，规则和阶段提示都在手机上。</p></div></li>
           </ol>
           <div class="ag-guide-links">
             <a href="#/avalon">先读一遍规则手册 <span>↗</span></a>
-            <button v-if="savedSeat" type="button" @click="resumeSeat">回到我上次的座位 #{{ savedSeat.seat + 1 }} →</button>
+            <button v-if="savedInvite" type="button" @click="resumeInvite">回到上次的房间 {{ savedInvite.code }} →</button>
           </div>
         </article>
       </section>

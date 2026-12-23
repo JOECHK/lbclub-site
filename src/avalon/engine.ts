@@ -509,17 +509,11 @@ export function makeRoomCode(): string {
   return Array.from(bytes, (value) => letters[value % letters.length]).join('')
 }
 
-export function makeSeatKey(): string {
-  const bytes = new Uint8Array(18)
-  globalThis.crypto.getRandomValues(bytes)
-  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')
-}
-
 export function hostPeerId(code: string): string {
   return `lbc-avalon-v1-${code.toLowerCase()}`
 }
 
-export function seatLink(code: string, seat: number, key: string): string {
+export function inviteLink(code: string): string {
   const base = window.location.href.split('#')[0]
-  return `${base}#/avalon/seat/${code}/${seat + 1}?key=${encodeURIComponent(key)}`
+  return `${base}#/avalon/join/${code}`
 }

@@ -12,7 +12,7 @@ import {
 import { isHostMessage, type ClientAction } from '../avalon/protocol'
 import { ROLE_ART } from '../avalon/roleArt'
 
-const props = defineProps<{ roomCode: string; seat: number; seatKey: string }>()
+const props = defineProps<{ roomCode: string }>()
 
 const view = ref<PlayerView | null>(null)
 const connectionState = ref<'connecting' | 'connected' | 'reconnecting' | 'waiting' | 'error'>('connecting')
@@ -29,14 +29,15 @@ let retryTimer: number | null = null
 let disposed = false
 
 const client = computed(() => view.value?.state ?? null)
-const myPlayer = computed(() => client.value?.players[props.seat] ?? null)
+const mySeat = computed(() => view.value?.seat ?? -1)
+const myPlayer = computed(() => client.value?.players[mySeat.value] ?? null)
 const knowledgeLists = computed(() => view.value?.role?.knowledge.filter((item) => item.seats.length > 0) ?? [])
-const isLeader = computed(() => client.value?.phase === 'team' && client.value.leader === props.seat)
+const isLeader = computed(() => client.value?.phase === 'team' && client.value.leader === mySeat.value)
 const requiredTeam = computed(() => {
   if (!client.value) return 0
   return getPlayerRow(client.value.count).sizes[Math.max(0, client.value.round - 1)] ?? 0
 })
-const isMissionMember = computed(() => !!client.value && client.value.team.includes(props.seat))
+const isMissionMember = computed(() => !!client.value && client.value.team.includes(mySeat.value))
 
 const connectionText = computed(() => {
   if (connectionState.value === 'connected') return '已连接房主'
@@ -63,6 +64,31 @@ function sendAction(action: ClientAction) {
   conn.send(action)
 }
 
+let clientId = ''
+
+function freshClientId(): string {
+  const bytes = new Uint8Array(16)
+  globalThis.crypto.getRandomValues(bytes)
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')
+}
+
+function ensureClientId(): string {
+  if (clientId) return clientId
+  try {
+    const existing = window.sessionStorage.getItem('lbclub-avalon-client-id')
+    if (existing) {
+      clientId = existing
+      return clientId
+    }
+    clientId = freshClientId()
+    window.sessionStorage.setItem('lbclub-avalon-client-id', clientId)
+    return clientId
+  } catch {
+    clientId = freshClientId()
+    return clientId
+  }
+}
+
 function handleHostMessage(raw: unknown) {
   if (!isHostMessage(raw)) return
   if (raw.type === 'error') {
@@ -74,7 +100,7 @@ function handleHostMessage(raw: unknown) {
   connectionMessage.value = ''
   notice.value = ''
   if (!nameTouched && !yourName.value) {
-    yourName.value = raw.view.state.players[props.seat]?.name ?? ''
+    yourName.value = raw.view.state.players[raw.view.seat]?.name ?? ''
   }
 }
 
@@ -114,10 +140,9 @@ function connect() {
       connectionState.value = 'connected'
       connectionMessage.value = ''
       dataConnection.send({
-        type: 'hello',
+        type: 'join',
         room: props.roomCode,
-        seat: props.seat,
-        key: props.seatKey,
+        clientId: ensureClientId(),
         name: yourName.value.trim() || undefined,
       } satisfies ClientAction)
     })
@@ -214,10 +239,8 @@ watch(
 
 onMounted(() => {
   try {
-    window.localStorage.setItem(
-      'lbclub-avalon-last-seat',
-      JSON.stringify({ code: props.roomCode, seat: props.seat, key: props.seatKey }),
-    )
+    window.localStorage.setItem('lbclub-avalon-last-invite', JSON.stringify({ code: props.roomCode }))
+    window.localStorage.removeItem('lbclub-avalon-last-seat')
     const storedName = window.localStorage.getItem('lbclub-avalon-name')
     if (storedName) {
       yourName.value = storedName
@@ -226,6 +249,7 @@ onMounted(() => {
   } catch {
     // Storage is optional convenience only.
   }
+  ensureClientId()
   connect()
 })
 
@@ -245,7 +269,7 @@ onBeforeUnmount(() => {
     <main class="container ag-seat-main">
       <header class="ag-seat-head">
         <div>
-          <span class="ag-seat-pill">座位 {{ seatLabel(seat) }}</span>
+          <span class="ag-seat-pill">{{ mySeat >= 0 ? '座位 ' + seatLabel(mySeat) : '正在分配座位' }}</span>
           <p>房间 {{ roomCode }} · {{ connectionText }}</p>
         </div>
         <span class="ag-connection-dot" :class="connectionState"></span>
@@ -268,7 +292,7 @@ onBeforeUnmount(() => {
           <p class="ag-mini-index">WELCOME TO THE ROUND TABLE</p>
           <h1>你已入座，等房主开始</h1>
           <p class="ag-stage-lead">
-            你的座位是 <strong>{{ seatLabel(seat) }} 号</strong> · 本局 {{ client.count }} 人。<br />
+            你的座位是 <strong>{{ seatLabel(mySeat) }} 号</strong> · 本局 {{ client.count }} 人。<br />
             房主点击“开始发牌”后，这里会显示只属于你的身份牌。
           </p>
           <div class="ag-name-row">
@@ -323,12 +347,12 @@ onBeforeUnmount(() => {
               :key="player.seat"
               type="button"
               class="ag-pick-btn"
-              :class="{ picked: selectedTeam.includes(player.seat), self: player.seat === seat }"
+              :class="{ picked: selectedTeam.includes(player.seat), self: player.seat === mySeat }"
               @click="toggleTeam(player.seat)"
             >
               <span>{{ player.avatar }}</span>
               <strong>{{ seatLabel(player.seat) }} · {{ player.name }}</strong>
-              <small>{{ player.seat === seat ? '你自己' : player.connected ? '在线' : '离线' }}</small>
+              <small>{{ player.seat === mySeat ? '你自己' : player.connected ? '在线' : '离线' }}</small>
             </button>
           </div>
           <div class="ag-pick-footer">
@@ -397,12 +421,12 @@ onBeforeUnmount(() => {
                 type="button"
                 class="ag-pick-btn"
                 :class="{ picked: selectedTarget === player.seat }"
-                :disabled="player.seat === seat"
+                :disabled="player.seat === mySeat"
                 @click="selectedTarget = player.seat"
               >
                 <span>{{ player.avatar }}</span>
                 <strong>{{ seatLabel(player.seat) }} · {{ player.name }}</strong>
-                <small>{{ player.seat === seat ? '这是你' : '指认梅林' }}</small>
+                <small>{{ player.seat === mySeat ? '这是你' : '指认梅林' }}</small>
               </button>
             </div>
             <button class="btn btn-primary ag-ack-btn" type="button" :disabled="selectedTarget === null" @click="submitAssassination">

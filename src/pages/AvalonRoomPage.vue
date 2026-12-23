@@ -13,11 +13,10 @@ import {
   createRoom,
   getPlayerRow,
   hostPeerId,
+  inviteLink,
   isEvilRole,
-  makeSeatKey,
   missionSize,
   phaseDescription,
-  seatLink,
   startGame,
   submitMission,
   toClientState,
@@ -31,7 +30,6 @@ import { ROLE_ART } from '../avalon/roleArt'
 const props = defineProps<{ roomCode: string; playerCount: number }>()
 
 const room = ref<GameState>(createRoom(props.roomCode.toUpperCase(), props.playerCount))
-const seatKeys = ref<string[]>(Array.from({ length: room.value.count }, () => makeSeatKey()))
 const roles = ref<RoleId[]>([])
 const peerStatus = ref<'starting' | 'ready' | 'error'>('starting')
 const peerMessage = ref('')
@@ -39,8 +37,9 @@ const peerMessage = ref('')
 let peer: Peer | null = null
 let disposed = false
 const connections = new Map<number, DataConnection>()
+const seatOwners = new Map<number, string>()
 
-const seatUrls = computed(() => seatKeys.value.map((key, seat) => seatLink(room.value.code, seat, key)))
+const inviteUrl = computed(() => inviteLink(room.value.code))
 const connectedCount = computed(() => room.value.players.filter((player) => player.connected).length)
 const readyCount = computed(() => room.value.players.filter((player) => player.ready).length)
 const allConnected = computed(() => room.value.players.every((player) => player.connected))
@@ -101,6 +100,13 @@ function seatForConnection(conn: DataConnection): number {
   return -1
 }
 
+function seatForClient(clientId: string): number {
+  for (const [seat, owner] of seatOwners) {
+    if (owner === clientId) return seat
+  }
+  return -1
+}
+
 function dropConnection(conn: DataConnection) {
   const seat = seatForConnection(conn)
   if (seat < 0) return
@@ -115,19 +121,33 @@ function cleanName(value: string, seat: number): string {
   return name || `玩家 ${seat + 1}`
 }
 
-function acceptHello(conn: DataConnection, action: Extract<ClientAction, { type: 'hello' }>) {
-  const seat = action.seat
+function acceptJoin(conn: DataConnection, action: Extract<ClientAction, { type: 'join' }>) {
   if (
     typeof action.room !== 'string' ||
-    action.room.toUpperCase() !== room.value.code ||
-    !Number.isInteger(seat) ||
-    seat < 0 ||
-    seat >= room.value.count ||
-    action.key !== seatKeys.value[seat]
+    action.room.toUpperCase() !== room.value.code
   ) {
-    sendError(conn, '座位码无效，请重新扫描房间大屏上属于你的二维码。')
+    sendError(conn, '房间码无效，请重新扫描房间大屏上的邀请二维码。')
     return
   }
+  if (typeof action.clientId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(action.clientId)) {
+    sendError(conn, '入座请求无效，请刷新页面后重新扫码。')
+    return
+  }
+
+  let seat = seatForClient(action.clientId)
+  if (seat < 0) {
+    if (room.value.phase !== 'lobby') {
+      sendError(conn, '本局已经开始，不能再新入座了。请等下一局。')
+      return
+    }
+    seat = room.value.players.findIndex((player) => !player.connected)
+    if (seat < 0) {
+      sendError(conn, `房间已坐满（${room.value.count} / ${room.value.count}）。`)
+      return
+    }
+    seatOwners.set(seat, action.clientId)
+  }
+
   const old = connections.get(seat)
   if (old && old !== conn) old.close()
   connections.set(seat, conn)
@@ -140,13 +160,13 @@ function acceptHello(conn: DataConnection, action: Extract<ClientAction, { type:
 
 function handleData(conn: DataConnection, raw: unknown) {
   if (!isClientAction(raw)) return
-  if (raw.type === 'hello') {
-    acceptHello(conn, raw)
+  if (raw.type === 'join') {
+    acceptJoin(conn, raw)
     return
   }
   const seat = seatForConnection(conn)
   if (seat < 0) {
-    sendError(conn, '请先扫描房间大屏上的座位二维码。')
+    sendError(conn, '请先扫描房间大屏上的邀请二维码入座。')
     return
   }
 
@@ -275,41 +295,52 @@ onBeforeUnmount(() => {
         <section v-if="room.phase === 'lobby'" class="ag-lobby">
           <div class="ag-section-copy">
             <p class="ag-mini-index">01 / LOBBY</p>
-            <h1>让每位玩家扫码入座</h1>
+            <h1>一个二维码，全桌扫码入座</h1>
             <p>
-              每个二维码只对应一个座位。请每位玩家用自己的手机扫码，不要替别人扫。
+              把这个二维码留在电脑大屏上。每位玩家用自己的手机扫同一个码，系统会按扫码顺序自动分配空位。
               全部入座后就开始发牌，<strong>身份只会出现在各自的手机上</strong>。
             </p>
           </div>
 
-          <div class="ag-seat-grid">
-            <article
-              v-for="(player, seat) in room.players"
-              :key="seat"
-              class="ag-seat-card"
-              :class="{ joined: player.connected }"
-            >
-              <div class="ag-seat-head">
-                <span>SEAT {{ seatLabel(seat) }}</span>
-                <b>{{ player.connected ? '已入座' : '等待扫码' }}</b>
-              </div>
-              <SeatQr :value="seatUrls[seat]" :size="164" />
-              <div class="ag-seat-ident">
-                <span>{{ player.avatar }}</span>
-                <div>
-                  <strong>{{ player.name }}</strong>
-                  <small>{{ player.connected ? '手机已连接' : '用手机相机扫码' }}</small>
-                </div>
-              </div>
+          <div class="ag-invite-layout">
+            <article class="ag-invite-card">
+              <p class="ag-invite-label">ROOM INVITE · 全桌共用一个码</p>
+              <SeatQr :value="inviteUrl" :size="300" />
+              <p class="ag-invite-code"><span>房间码</span><strong>{{ room.code }}</strong></p>
+              <p class="ag-invite-hint">手机相机扫一扫 · 自动分配空位</p>
             </article>
+
+            <div class="ag-invite-side">
+              <div class="ag-invite-head">
+                <strong>已入座 {{ connectedCount }} / {{ room.count }}</strong>
+                <span>先扫先占座，满员即开局</span>
+              </div>
+              <div class="ag-invite-roster">
+                <article
+                  v-for="(player, seat) in room.players"
+                  :key="seat"
+                  class="ag-roster-card"
+                  :class="{ joined: player.connected }"
+                >
+                  <span class="ag-roster-no">{{ seatLabel(seat) }}</span>
+                  <span class="ag-roster-avatar">{{ player.avatar }}</span>
+                  <div>
+                    <strong>{{ player.name }}</strong>
+                    <small>{{ player.connected ? '手机已连接 · 已入座' : '空位 · 等一位玩家扫码' }}</small>
+                  </div>
+                  <b class="ag-roster-badge">{{ player.connected ? '已入座' : '空位' }}</b>
+                </article>
+              </div>
+
+              <div class="ag-lobby-actions">
+                <p>已入座 <strong>{{ connectedCount }} / {{ room.count }}</strong></p>
+                <button class="btn btn-primary" type="button" :disabled="!allConnected" @click="beginGame">
+                  开始发牌 <span>→</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="ag-lobby-actions">
-            <p>已入座 <strong>{{ connectedCount }} / {{ room.count }}</strong></p>
-            <button class="btn btn-primary" type="button" :disabled="!allConnected" @click="beginGame">
-              开始发牌 <span>→</span>
-            </button>
-          </div>
           <p class="ag-fineprint">
             基础局 · {{ room.count }} 人 · 点击“开始发牌”后，每位玩家的手机会出现一张只有自己看得见的身份牌。
           </p>

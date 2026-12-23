@@ -3,7 +3,7 @@ export type AppRoute =
   | { name: 'avalon-rules' }
   | { name: 'avalon-play' }
   | { name: 'avalon-room'; code: string; count: number }
-  | { name: 'avalon-seat'; code: string; seat: number; key: string }
+  | { name: 'avalon-join'; code: string }
 
 const COUNT_MIN = 5
 const COUNT_MAX = 10
@@ -27,19 +27,21 @@ export function parseRoute(rawHash: string): AppRoute {
     const code = parts[2].toUpperCase()
     if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-room', code, count: parseCount(query.get('n')) }
   }
+  if (parts.length === 3 && parts[1] === 'join') {
+    const code = parts[2].toUpperCase()
+    if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-join', code }
+  }
+  // 旧版座位链接仍可当作普通邀请链接使用：同一个房间，扫码后自动分配空位。
   if (parts.length === 4 && parts[1] === 'seat') {
-    const seatNumber = Number(parts[3])
-    const key = query.get('key') ?? ''
-    if (parts[2] && Number.isInteger(seatNumber) && seatNumber >= 1 && seatNumber <= COUNT_MAX && key) {
-      return { name: 'avalon-seat', code: parts[2].toUpperCase(), seat: seatNumber - 1, key }
-    }
+    const code = parts[2].toUpperCase()
+    if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-join', code }
   }
   return { name: 'avalon-rules' }
 }
 
 export function routeTitle(route: AppRoute): string {
   if (route.name === 'avalon-room') return `阿瓦隆 · 房间 ${route.code} | LBCLUB`
-  if (route.name === 'avalon-seat') return `阿瓦隆 · 我的身份 | LBCLUB`
+  if (route.name === 'avalon-join') return `阿瓦隆 · 加入房间 ${route.code} | LBCLUB`
   if (route.name === 'avalon-play' || route.name === 'avalon-rules') return '阿瓦隆 · 桌游规则 | LBCLUB'
   return 'LBCLUB · 个人站'
 }

@@ -62,7 +62,7 @@ onBeforeUnmount(() => {
 
   <AvalonPage v-if="route.name === 'avalon-rules'" />
   <AvalonGamePage
-    v-else-if="route.name === 'avalon-play' || route.name === 'avalon-room' || route.name === 'avalon-seat'"
+    v-else-if="route.name === 'avalon-play' || route.name === 'avalon-room' || route.name === 'avalon-join'"
     :route="route"
   />
 

@@ -1,7 +1,7 @@
 import type { MissionChoice, PlayerView } from './engine'
 
 export type ClientAction =
-  | { type: 'hello'; room: string; seat: number; key: string; name?: string }
+  | { type: 'join'; room: string; clientId: string; name?: string }
   | { type: 'rename'; name: string }
   | { type: 'ackRole' }
   | { type: 'selectTeam'; team: number[] }

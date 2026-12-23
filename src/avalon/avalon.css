@@ -1994,3 +1994,211 @@
     margin-right: 16px;
   }
 }
+
+/* Single invitation QR · 一个房间，全桌共用一个码 */
+.ag-invite-layout {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 28px;
+  align-items: stretch;
+}
+
+.ag-invite-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 24px 20px;
+  border: 1px solid rgba(226, 183, 102, 0.38);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(226, 183, 102, 0.17), transparent 64%),
+    linear-gradient(180deg, #1a1531 0%, #0d0a19 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 244, 215, 0.08);
+}
+
+.ag-invite-label {
+  margin: 0 0 16px !important;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  color: var(--accent);
+}
+
+.ag-invite-card .seat-qr {
+  display: block;
+  width: 100%;
+  max-width: 290px;
+  height: auto;
+  margin: 0 auto 16px;
+  border-radius: 14px;
+  box-shadow: 0 0 42px rgba(226, 183, 102, 0.18);
+}
+
+.ag-invite-card .seat-qr-pending {
+  height: 290px;
+}
+
+.ag-invite-code {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 5px !important;
+  line-height: 1;
+}
+
+.ag-invite-code span {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.ag-invite-code strong {
+  font-family: var(--mono);
+  font-size: 28px;
+  letter-spacing: 0.2em;
+  color: #f3dfa5;
+}
+
+.ag-invite-hint {
+  margin: 0 !important;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.ag-invite-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ag-invite-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 2px 13px;
+}
+
+.ag-invite-head strong {
+  font-family: var(--av-serif);
+  font-size: 22px;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.ag-invite-head span {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.11em;
+  color: var(--muted);
+}
+
+.ag-invite-roster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ag-roster-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  min-height: 74px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: rgba(255, 245, 225, 0.018);
+}
+
+.ag-roster-card.joined {
+  border-color: rgba(226, 183, 102, 0.5);
+  background: rgba(226, 183, 102, 0.055);
+}
+
+.ag-roster-no {
+  flex: 0 0 auto;
+  width: 20px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.ag-roster-avatar {
+  font-size: 27px;
+  line-height: 1;
+}
+
+.ag-roster-card > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ag-roster-card strong {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-roster-card small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-roster-badge {
+  color: #7d7588;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.ag-roster-card.joined .ag-roster-badge {
+  color: var(--accent);
+}
+
+.ag-invite-side .ag-lobby-actions {
+  margin-top: auto;
+  margin-bottom: 0;
+  padding-top: 18px;
+}
+
+.ag-invite-side .ag-lobby-actions p strong {
+  font-size: 20px;
+}
+
+@media (max-width: 900px) {
+  .ag-invite-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .ag-invite-card {
+    width: 100%;
+    max-width: 420px;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .ag-invite-roster {
+    grid-template-columns: 1fr;
+  }
+
+  .ag-invite-head span {
+    display: none;
+  }
+
+  .ag-invite-card {
+    padding: 20px 18px 18px;
+  }
+}
