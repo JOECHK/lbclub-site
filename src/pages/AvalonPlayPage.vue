@@ -16,6 +16,11 @@ function createRoom() {
   window.location.hash = `#/avalon/room/${code}?n=${selectedCount.value}`
 }
 
+function startBotGame() {
+  const code = makeRoomCode()
+  window.location.hash = `#/avalon/room/${code}?n=${selectedCount.value}&ai=1`
+}
+
 function resumeInvite() {
   if (!savedInvite.value) return
   window.location.hash = `#/avalon/join/${savedInvite.value.code}`
@@ -121,8 +126,32 @@ onMounted(() => {
         </article>
       </section>
 
+      <section class="ag-panel ag-ai-panel" aria-label="与机器人游戏">
+        <div class="ag-ai-copy">
+          <p class="ag-mini-index">03 / PLAY WITH BOTS</p>
+          <h2>与机器人游戏</h2>
+          <p>
+            一个人也能出牌。你坐 01 号位，其余 {{ selectedCount - 1 }} 个座位由人机玩家补齐：
+            它们会看身份、组队、投票、出任务牌，并在三次任务成功后参与指认梅林。
+          </p>
+          <div class="ag-ai-points">
+            <span><b>1</b> 名真人</span>
+            <span><b>{{ selectedCount - 1 }}</b> 个机器人</span>
+            <span>基础角色局</span>
+          </div>
+        </div>
+        <div class="ag-ai-action">
+          <div class="ag-ai-emoji" aria-hidden="true">🤖</div>
+          <button class="btn btn-primary ag-ai-btn" type="button" @click="startBotGame">
+            与 AI 对战 <span>→</span>
+          </button>
+          <small>按上方选定的 {{ selectedCount }} 人局开始</small>
+        </div>
+      </section>
+
       <section class="ag-play-notes">
         <p><strong>基础版能玩什么：</strong>5–10 人标准流程、8 个基础角色、任务成功/失败判定与终局公开身份。</p>
+        <p><strong>人机对战：</strong>不用等人，1 名真人 + 最多 9 个机器人也能走完整局。</p>
         <p><strong>还暂时没有：</strong>扩展角色、账号系统、自动主持与花式计时。</p>
       </section>
     </main>

@@ -2,7 +2,7 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'avalon-rules' }
   | { name: 'avalon-play' }
-  | { name: 'avalon-room'; code: string; count: number }
+  | { name: 'avalon-room'; code: string; count: number; solo: boolean }
   | { name: 'avalon-join'; code: string }
 
 const COUNT_MIN = 5
@@ -25,7 +25,7 @@ export function parseRoute(rawHash: string): AppRoute {
   if (parts.length === 2 && parts[1] === 'play') return { name: 'avalon-play' }
   if (parts.length === 3 && parts[1] === 'room') {
     const code = parts[2].toUpperCase()
-    if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-room', code, count: parseCount(query.get('n')) }
+    if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-room', code, count: parseCount(query.get('n')), solo: query.get('ai') === '1' }
   }
   if (parts.length === 3 && parts[1] === 'join') {
     const code = parts[2].toUpperCase()

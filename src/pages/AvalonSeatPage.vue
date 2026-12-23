@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
             >
               <span>{{ player.avatar }}</span>
               <strong>{{ seatLabel(player.seat) }} · {{ player.name }}</strong>
-              <small>{{ player.seat === mySeat ? '你自己' : player.connected ? '在线' : '离线' }}</small>
+              <small>{{ player.seat === mySeat ? '你自己' : player.isBot ? '人机' : player.connected ? '在线' : '离线' }}</small>
             </button>
           </div>
           <div class="ag-pick-footer">

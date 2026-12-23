@@ -25,17 +25,20 @@ import {
   type RoleId,
 } from '../avalon/engine'
 import { isClientAction, type ClientAction, type HostMessage } from '../avalon/protocol'
+import { addBots, countBots, runBotStep } from '../avalon/bots'
 import { ROLE_ART } from '../avalon/roleArt'
 
-const props = defineProps<{ roomCode: string; playerCount: number }>()
+const props = defineProps<{ roomCode: string; playerCount: number; solo?: boolean }>()
 
 const room = ref<GameState>(createRoom(props.roomCode.toUpperCase(), props.playerCount))
+if (props.solo) addBots(room.value, room.value.count - 1)
 const roles = ref<RoleId[]>([])
 const peerStatus = ref<'starting' | 'ready' | 'error'>('starting')
 const peerMessage = ref('')
 
 let peer: Peer | null = null
 let disposed = false
+let botTimer: number | null = null
 const connections = new Map<number, DataConnection>()
 const seatOwners = new Map<number, string>()
 
@@ -43,6 +46,7 @@ const inviteUrl = computed(() => inviteLink(room.value.code))
 const connectedCount = computed(() => room.value.players.filter((player) => player.connected).length)
 const readyCount = computed(() => room.value.players.filter((player) => player.ready).length)
 const allConnected = computed(() => room.value.players.every((player) => player.connected))
+const botCount = computed(() => countBots(room.value))
 const missionSizeNow = computed(() => (room.value.round > 0 ? missionSize(room.value) : 0))
 const votesNeeded = computed(() => Math.floor(room.value.count / 2) + 1)
 const clientState = computed(() => toClientState(room.value, roles.value.length ? roles.value : null))
@@ -91,6 +95,16 @@ function sendState(conn: DataConnection, seat: number) {
 
 function broadcast() {
   for (const [seat, conn] of connections) sendState(conn, seat)
+  queueBotStep()
+}
+
+function queueBotStep() {
+  if (disposed || botTimer !== null) return
+  botTimer = window.setTimeout(() => {
+    botTimer = null
+    if (disposed || roles.value.length === 0) return
+    if (runBotStep(room.value, roles.value)) broadcast()
+  }, 650)
 }
 
 function seatForConnection(conn: DataConnection): number {
@@ -235,6 +249,10 @@ function playAgain() {
 onMounted(startHost)
 onBeforeUnmount(() => {
   disposed = true
+  if (botTimer !== null) {
+    window.clearTimeout(botTimer)
+    botTimer = null
+  }
   for (const conn of connections.values()) conn.close()
   connections.clear()
   peer?.destroy()
@@ -271,6 +289,7 @@ onBeforeUnmount(() => {
             <span class="ag-phase-chip">{{ PHASE_LABEL[room.phase] }}</span>
             <p>{{ phaseDescription(clientState) }}</p>
             <small>大屏只显示公开信息 · 身份只在每位玩家的手机上</small>
+            <small v-if="botCount > 0">人机对局 · 1 名真人 + {{ botCount }} 个机器人</small>
           </div>
         </header>
 
@@ -320,15 +339,15 @@ onBeforeUnmount(() => {
                   v-for="(player, seat) in room.players"
                   :key="seat"
                   class="ag-roster-card"
-                  :class="{ joined: player.connected }"
+                  :class="{ joined: player.connected, bot: player.isBot }"
                 >
                   <span class="ag-roster-no">{{ seatLabel(seat) }}</span>
                   <span class="ag-roster-avatar">{{ player.avatar }}</span>
                   <div>
                     <strong>{{ player.name }}</strong>
-                    <small>{{ player.connected ? '手机已连接 · 已入座' : '空位 · 等一位玩家扫码' }}</small>
+                    <small>{{ player.isBot ? '人机玩家 · 已入座' : player.connected ? '手机已连接 · 已入座' : '空位 · 等一位玩家扫码' }}</small>
                   </div>
-                  <b class="ag-roster-badge">{{ player.connected ? '已入座' : '空位' }}</b>
+                  <b class="ag-roster-badge">{{ player.isBot ? '人机' : player.connected ? '已入座' : '空位' }}</b>
                 </article>
               </div>
 

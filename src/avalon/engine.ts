@@ -122,6 +122,7 @@ export interface Player {
   avatar: string
   connected: boolean
   ready: boolean
+  isBot: boolean
 }
 
 export interface VoteResult {
@@ -219,6 +220,7 @@ export function createRoom(code: string, count: number): GameState {
       avatar: AVATARS[seat % AVATARS.length],
       connected: false,
       ready: false,
+      isBot: false,
     })),
   }
 }

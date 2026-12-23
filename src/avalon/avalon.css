@@ -2202,3 +2202,92 @@
     padding: 20px 18px 18px;
   }
 }
+
+/* 与机器人游戏入口 */
+.ag-ai-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 32px;
+  align-items: center;
+  margin-top: 24px;
+  padding: 32px 38px;
+  border-color: var(--line);
+  background: linear-gradient(115deg, rgba(33, 25, 51, 0.92) 0%, rgba(19, 15, 39, 0.95) 58%, rgba(37, 23, 35, 0.94) 100%);
+}
+
+.ag-ai-copy h2 {
+  margin: 8px 0 12px;
+  font-family: var(--av-serif);
+  font-size: clamp(28px, 3vw, 42px);
+  letter-spacing: 0.07em;
+}
+
+.ag-ai-copy > p:not(.ag-mini-index) {
+  max-width: 700px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+.ag-ai-points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.ag-ai-points span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: #d9c7a4;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+}
+
+.ag-ai-points b {
+  color: var(--accent);
+  font-size: 16px;
+}
+
+.ag-ai-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+}
+
+.ag-ai-emoji {
+  font-size: 42px;
+  line-height: 1;
+  filter: drop-shadow(0 0 18px rgba(226, 183, 102, 0.3));
+}
+
+.ag-ai-action small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+@media (max-width: 760px) {
+  .ag-ai-panel {
+    grid-template-columns: 1fr;
+    padding: 28px 22px;
+  }
+
+  .ag-ai-action {
+    align-items: stretch;
+  }
+
+  .ag-ai-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
