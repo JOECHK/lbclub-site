@@ -2291,3 +2291,311 @@
     justify-content: center;
   }
 }
+
+/* 对局中常驻身份牌 · 自己的身份与已知信息始终可见 */
+.ag-identity-dock {
+  position: sticky;
+  top: 66px;
+  z-index: 40;
+  margin: 18px 0 0;
+  padding: 10px 14px 11px;
+  border: 1px solid rgba(226, 183, 102, 0.45);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(28, 21, 47, 0.97), rgba(14, 11, 28, 0.97));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 244, 215, 0.06);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.ag-identity-dock.good {
+  border-color: rgba(183, 214, 227, 0.55);
+  background: linear-gradient(180deg, rgba(24, 29, 49, 0.97), rgba(12, 14, 30, 0.97));
+}
+
+.ag-identity-dock.evil {
+  border-color: rgba(255, 120, 180, 0.5);
+  background: linear-gradient(180deg, rgba(39, 19, 42, 0.97), rgba(18, 10, 26, 0.97));
+}
+
+.ag-identity-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ag-identity-portrait {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  border: 1px solid #c9a25f;
+  border-radius: 50%;
+  background: #171129;
+  box-shadow: 0 0 18px rgba(226, 183, 102, 0.16);
+}
+
+.ag-identity-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 24%;
+}
+
+.ag-identity-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ag-identity-title small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.ag-identity-title strong {
+  font-family: var(--av-serif);
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+}
+
+.ag-identity-dock.good .ag-identity-title strong {
+  color: var(--accent-2);
+}
+
+.ag-identity-dock.evil .ag-identity-title strong {
+  color: #ffb1cf;
+}
+
+.ag-identity-title strong span {
+  margin-left: 3px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+
+.ag-identity-camp {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.ag-identity-dock.good .ag-identity-camp {
+  color: var(--accent-2);
+  border-color: rgba(183, 214, 227, 0.3);
+}
+
+.ag-identity-dock.evil .ag-identity-camp {
+  color: #ffb1cf;
+  border-color: rgba(255, 120, 180, 0.3);
+}
+
+.ag-identity-knowledge {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.ag-identity-knowledge p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.ag-identity-knowledge-label {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.ag-identity-known-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 245, 225, 0.05);
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.ag-identity-known-seat b {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.ag-identity-none {
+  margin: 7px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+@media (max-width: 640px) {
+  .ag-identity-dock {
+    top: 60px;
+    margin-top: 14px;
+    padding: 8px 11px 9px;
+    border-radius: 14px;
+  }
+
+  .ag-identity-portrait {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ag-identity-title strong {
+    font-size: 19px;
+  }
+}
+
+/* 投票结果公布 + 讨论阶段（仅公开合计票数） */
+.ag-vote-tally {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 22px 0 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(120deg, rgba(226, 183, 102, 0.08), rgba(18, 16, 36, 0.45));
+}
+
+.ag-vote-tally.good {
+  border-color: rgba(183, 214, 227, 0.5);
+  background: linear-gradient(120deg, rgba(183, 214, 227, 0.1), rgba(18, 16, 36, 0.45));
+}
+
+.ag-vote-tally.failed {
+  border-color: rgba(255, 125, 125, 0.4);
+  background: linear-gradient(120deg, rgba(255, 125, 125, 0.09), rgba(18, 16, 36, 0.45));
+}
+
+.ag-vote-verdict {
+  font-family: var(--av-serif);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ag-vote-tally.good .ag-vote-verdict {
+  color: var(--accent-2);
+}
+
+.ag-vote-tally.failed .ag-vote-verdict {
+  color: #ff9f9f;
+}
+
+.ag-vote-tally strong {
+  color: var(--text);
+  font-size: 20px;
+}
+
+.ag-vote-tally > span:not(.ag-vote-verdict) {
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.ag-vote-tally small {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.ag-vote-private {
+  display: inline-block;
+  margin: -4px 0 20px;
+  padding: 7px 13px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: rgba(18, 16, 36, 0.45);
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+.ag-discussion-block {
+  margin-top: 20px;
+  padding: 24px 28px;
+  border: 1px solid rgba(226, 183, 102, 0.4);
+  border-radius: 18px;
+  background: radial-gradient(120% 130% at 0% 0%, rgba(226, 183, 102, 0.12), rgba(18, 16, 36, 0.7) 55%);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 215, 0.06);
+}
+
+.ag-discussion-block .ag-mini-index {
+  margin: 0 0 5px;
+  color: var(--accent);
+}
+
+.ag-discussion-block h2 {
+  margin: 0 0 8px;
+  font-family: var(--av-serif);
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ag-discussion-block > p:not(.ag-mini-index) {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.ag-discussion-continue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ag-vote-tally {
+    gap: 7px 12px;
+    padding: 13px 14px;
+  }
+
+  .ag-vote-verdict {
+    font-size: 22px;
+  }
+
+  .ag-vote-tally strong {
+    font-size: 18px;
+  }
+
+  .ag-vote-tally small {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ag-discussion-block {
+    padding: 18px 16px;
+    border-radius: 16px;
+  }
+
+  .ag-discussion-block h2 {
+    font-size: 24px;
+  }
+}

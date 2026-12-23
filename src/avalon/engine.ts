@@ -1,5 +1,5 @@
 export type Camp = 'good' | 'evil'
-export type Phase = 'lobby' | 'reveal' | 'team' | 'vote' | 'mission' | 'assassination' | 'ended'
+export type Phase = 'lobby' | 'reveal' | 'team' | 'vote' | 'discussion' | 'mission' | 'assassination' | 'ended'
 export type RoleId =
   | 'merlin'
   | 'percival'
@@ -131,6 +131,13 @@ export interface VoteResult {
   passed: boolean
 }
 
+/** 公开给所有客户端的投票结果：只有合计票数，不包含任何人的单独投票。 */
+export interface VoteSummary {
+  yesCount: number
+  noCount: number
+  passed: boolean
+}
+
 export interface MissionRecord {
   round: number
   team: number[]
@@ -174,9 +181,9 @@ export interface ClientState {
   rejectCount: number
   team: number[]
   voteCount: number
-  voteResult: VoteResult | null
+  voteResult: VoteSummary | null
   missionSubmittedCount: number
-  missionHistory: MissionRecord[]
+  missionHistory: Omit<MissionRecord, 'vote'>[]
   assassinTarget: number | null
   assassinHit: boolean | null
   winner: Camp | null
@@ -309,15 +316,24 @@ export function castVote(state: GameState, seat: number, approve: boolean): stri
     const no = state.votes.map((vote, index) => (vote === false ? index : -1)).filter((index) => index >= 0)
     const passed = yes.length > state.count / 2
     state.voteResult = { yes, no, passed }
-    if (passed) {
-      state.phase = 'mission'
-      state.missionActions = Array(state.count).fill(null)
-    } else {
-      state.rejectCount += 1
-      state.leader = (state.leader + 1) % state.count
-      state.team = []
-      state.phase = 'team'
-    }
+    // 票型先公开，所有人讨论后再由大屏把流程推进到任务或下一任队长。
+    state.phase = 'discussion'
+  }
+  return null
+}
+
+export function continueAfterDiscussion(state: GameState): string | null {
+  if (state.phase !== 'discussion') return '现在不在讨论阶段'
+  const result = state.voteResult
+  if (!result) return '没有可确认的投票结果'
+  if (result.passed) {
+    state.phase = 'mission'
+    state.missionActions = Array(state.count).fill(null)
+  } else {
+    state.rejectCount += 1
+    state.leader = (state.leader + 1) % state.count
+    state.team = []
+    state.phase = 'team'
   }
   return null
 }
@@ -455,7 +471,11 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
     team: [...state.team],
     voteCount: state.votes.filter((vote) => vote !== null).length,
     voteResult: state.voteResult
-      ? { yes: [...state.voteResult.yes], no: [...state.voteResult.no], passed: state.voteResult.passed }
+      ? {
+          yesCount: state.voteResult.yes.length,
+          noCount: state.voteResult.no.length,
+          passed: state.voteResult.passed,
+        }
       : null,
     missionSubmittedCount: state.team.filter((member) => state.missionActions[member] !== null).length,
     missionHistory: state.missionHistory.map((item) => ({
@@ -464,7 +484,6 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
       fails: item.fails,
       threshold: item.threshold,
       success: item.success,
-      vote: item.vote ? { ...item.vote, yes: [...item.vote.yes], no: [...item.vote.no] } : null,
     })),
     assassinTarget: state.assassinTarget,
     assassinHit: state.assassinHit,
@@ -489,6 +508,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
   reveal: '身份确认',
   team: '团队建立',
   vote: '队伍投票',
+  discussion: '投票讨论',
   mission: '任务执行',
   assassination: '刺杀阶段',
   ended: '本局结束',
@@ -499,6 +519,11 @@ export function phaseDescription(state: ClientState): string {
   if (state.phase === 'reveal') return '每位玩家只在手机上查看自己的身份'
   if (state.phase === 'team') return `${state.players[state.leader]?.name ?? '队长'} 正在选择 ${Math.max(0, state.round)} 号任务的队伍`
   if (state.phase === 'vote') return `已投票 ${state.voteCount} / ${state.count}`
+  if (state.phase === 'discussion') {
+    const result = state.voteResult
+    if (!result) return '投票结束，请先讨论'
+    return `投票${result.passed ? '通过' : '未通过'}：赞成 ${result.yesCount} · 反对 ${result.noCount}，请先讨论`
+  }
   if (state.phase === 'mission') return `任务队员已提交 ${state.missionSubmittedCount} / ${state.team.length}`
   if (state.phase === 'assassination') return '三次任务成功，邪恶阵营正在指认梅林'
   return state.winner === 'good' ? '好人阵营获胜' : '坏人阵营获胜'

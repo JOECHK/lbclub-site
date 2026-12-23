@@ -288,6 +288,33 @@ onBeforeUnmount(() => {
       <template v-else>
         <div v-if="connectionState !== 'connected'" class="ag-reconnect-banner">{{ connectionMessage || '正在重新连接房主…' }}</div>
 
+        <aside
+          v-if="view?.role && client.phase !== 'lobby'"
+          class="ag-identity-dock"
+          :class="view.role.camp"
+          aria-label="你的身份与已知信息（仅你可见）"
+        >
+          <div class="ag-identity-head">
+            <div class="ag-identity-portrait">
+              <img :src="ROLE_ART[view.role.id]" alt="" aria-hidden="true" />
+            </div>
+            <div class="ag-identity-title">
+              <small>YOUR ROLE · 你的身份（仅你可见）</small>
+              <strong>{{ view.role.name }} <span>{{ view.role.en }}</span></strong>
+            </div>
+            <span class="ag-identity-camp">{{ view.role.camp === 'good' ? '好人阵营' : '邪恶阵营' }}</span>
+          </div>
+          <div v-if="knowledgeLists.length" class="ag-identity-knowledge">
+            <p v-for="item in knowledgeLists" :key="item.label">
+              <span class="ag-identity-knowledge-label">{{ item.label }}</span>
+              <span v-for="seatNo in item.seats" :key="seatNo" class="ag-identity-known-seat">
+                <b>{{ seatLabel(seatNo) }}</b>{{ seatName(seatNo) }}
+              </span>
+            </p>
+          </div>
+          <p v-else class="ag-identity-none">这张身份牌没有额外的已知信息</p>
+        </aside>
+
         <section v-if="client.phase === 'lobby'" class="ag-seat-section">
           <p class="ag-mini-index">WELCOME TO THE ROUND TABLE</p>
           <h1>你已入座，等房主开始</h1>
@@ -386,6 +413,25 @@ onBeforeUnmount(() => {
           </div>
           <p v-else class="ag-your-vote">你已投票：<strong>{{ view?.yourVote ? '赞成' : '反对' }}</strong>，等其他人…</p>
           <p class="ag-progress-text">已投 {{ client.voteCount }} / {{ client.count }}</p>
+        </section>
+
+        <section v-else-if="client.phase === 'discussion'" class="ag-seat-section ag-seat-discussion">
+          <p class="ag-mini-index">ROUND {{ client.round }} / 5 · VOTE REVEAL</p>
+          <h1>投票结果</h1>
+          <p class="ag-stage-lead">
+            {{ client.voteResult?.passed ? '提案通过。' : '提案被否决。' }} 个人投票不公开，只看合计票数，再一起讨论。
+          </p>
+          <div class="ag-vote-tally" :class="client.voteResult?.passed ? 'good' : 'failed'">
+            <span class="ag-vote-verdict">{{ client.voteResult?.passed ? '通过' : '否决' }}</span>
+            <strong>赞成 {{ client.voteResult?.yesCount ?? 0 }} 票</strong>
+            <span>反对 {{ client.voteResult?.noCount ?? 0 }} 票</span>
+          </div>
+          <p class="ag-vote-private">🔒 个人投票不公开 · 仅公布合计票数</p>
+          <div class="ag-discussion-block">
+            <p class="ag-mini-index">DISCUSSION · 讨论阶段</p>
+            <h2>请先讨论，再继续</h2>
+            <p>票数已经公布。说说你的判断，听听其他人的想法；讨论结束后，由房主大屏点击“讨论结束”。</p>
+          </div>
         </section>
 
         <section v-else-if="client.phase === 'mission'" class="ag-seat-section">

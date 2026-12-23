@@ -10,6 +10,7 @@ import {
   assassinate,
   castVote,
   chooseTeam,
+  continueAfterDiscussion,
   createRoom,
   getPlayerRow,
   hostPeerId,
@@ -100,11 +101,12 @@ function broadcast() {
 
 function queueBotStep() {
   if (disposed || botTimer !== null) return
+  const delay = room.value.phase === 'discussion' ? 4200 : 650
   botTimer = window.setTimeout(() => {
     botTimer = null
     if (disposed || roles.value.length === 0) return
     if (runBotStep(room.value, roles.value)) broadcast()
-  }, 650)
+  }, delay)
 }
 
 function seatForConnection(conn: DataConnection): number {
@@ -239,6 +241,14 @@ function beginGame() {
   broadcast()
 }
 
+function finishDiscussion() {
+  if (botTimer !== null) {
+    window.clearTimeout(botTimer)
+    botTimer = null
+  }
+  if (continueAfterDiscussion(room.value) === null) broadcast()
+}
+
 function playAgain() {
   const dealt = startGame(room.value)
   if (!dealt) return
@@ -300,7 +310,7 @@ onBeforeUnmount(() => {
             class="ag-round-card"
             :class="{
               done: !!card.record,
-              active: card.round === room.round && ['team', 'vote', 'mission'].includes(room.phase),
+              active: card.round === room.round && ['team', 'vote', 'discussion', 'mission'].includes(room.phase),
               success: card.record?.success,
               fail: card.record && !card.record.success,
             }"
@@ -402,12 +412,12 @@ onBeforeUnmount(() => {
             连续否决 {{ room.rejectCount }} / 4
             <template v-if="room.rejectCount >= 4"> · 第 5 次提案：队长直接派队，无需投票</template>
           </div>
-          <div v-if="room.voteResult && !room.voteResult.passed" class="ag-result-banner failed">
-            上一票被否决：赞成 {{ room.voteResult.yes.length }} · 反对 {{ room.voteResult.no.length }}，队长已顺延。
+          <div v-if="clientState.voteResult && !clientState.voteResult.passed" class="ag-result-banner failed">
+            上一票被否决：赞成 {{ clientState.voteResult.yesCount }} · 反对 {{ clientState.voteResult.noCount }}，队长已顺延。
           </div>
           <div v-if="latestMission" class="ag-result-banner" :class="latestMission.success ? 'good' : 'failed'">
             第 {{ latestMission.round }} 次任务{{ latestMission.success ? '成功' : '失败' }} ·
-            失败牌 {{ latestMission.fails }} / 阈值 {{ latestMission.threshold }}
+            成功牌 {{ latestMission.team.length - latestMission.fails }} · 失败牌 {{ latestMission.fails }} / 阈值 {{ latestMission.threshold }}
           </div>
         </section>
 
@@ -426,16 +436,41 @@ onBeforeUnmount(() => {
           </div>
           <p class="ag-stage-lead">赞成票需超过半数（至少 {{ votesNeeded }} 票）才能通过。请玩家在手机上投出“赞成”或“反对”。</p>
           <p class="ag-fineprint">大屏不会泄露每个人投了什么；所有票到齐后才会显示总票数。</p>
-          <div v-if="room.voteResult && room.voteResult.passed" class="ag-result-banner good">
-            投票通过：赞成 {{ room.voteResult.yes.length }} · 反对 {{ room.voteResult.no.length }}
+          <div v-if="clientState.voteResult && clientState.voteResult.passed" class="ag-result-banner good">
+            投票通过：赞成 {{ clientState.voteResult.yesCount }} · 反对 {{ clientState.voteResult.noCount }}
+          </div>
+        </section>
+
+        <section v-else-if="room.phase === 'discussion'" class="ag-stage ag-discussion-stage">
+          <p class="ag-mini-index">ROUND {{ room.round }} / 5 · VOTE REVEAL &amp; DISCUSSION</p>
+          <h1>投票结果已揭晓</h1>
+          <p class="ag-stage-lead">
+            <template v-if="clientState.voteResult?.passed">提案通过。先别急着开始任务——请根据公布的票数先讨论一轮。</template>
+            <template v-else>提案被否决。先别急着换队长——请根据公布的票数先讨论一轮。</template>
+          </p>
+          <div class="ag-vote-tally" :class="clientState.voteResult?.passed ? 'good' : 'failed'">
+            <span class="ag-vote-verdict">{{ clientState.voteResult?.passed ? '通过' : '否决' }}</span>
+            <strong>赞成 {{ clientState.voteResult?.yesCount ?? 0 }} 票</strong>
+            <span>反对 {{ clientState.voteResult?.noCount ?? 0 }} 票</span>
+            <small>过半数通过 · 至少需要 {{ votesNeeded }} 票</small>
+          </div>
+          <p class="ag-vote-private">🔒 个人投票不公开 · 仅公布合计票数</p>
+
+          <div class="ag-discussion-block">
+            <p class="ag-mini-index">DISCUSSION · 讨论阶段</p>
+            <h2>现在，轮到你发言</h2>
+            <p>投票总数已经公布。请结合票型，说说你觉得哪里可疑、下一轮该怎么组队；大家讨论结束后，再由大屏继续。</p>
+            <button class="btn btn-primary ag-discussion-continue" type="button" @click="finishDiscussion">
+              {{ clientState.voteResult?.passed ? '讨论结束 · 开始任务 →' : '讨论结束 · 下一位队长组队 →' }}
+            </button>
           </div>
         </section>
 
         <section v-else-if="room.phase === 'mission'" class="ag-stage">
           <p class="ag-mini-index">ROUND {{ room.round }} / 5 · MISSION</p>
           <h1>第 {{ room.round }} 次任务，正在进行</h1>
-          <div v-if="room.voteResult" class="ag-result-banner good">
-            队伍已获批 · 赞成 {{ room.voteResult.yes.length }} · 反对 {{ room.voteResult.no.length }}
+          <div v-if="clientState.voteResult" class="ag-result-banner good">
+            队伍已获批 · 赞成 {{ clientState.voteResult.yesCount }} · 反对 {{ clientState.voteResult.noCount }}
           </div>
           <div class="ag-team-strip">
             <span v-for="seat in room.team" :key="seat">{{ room.players[seat].avatar }} {{ seatLabel(seat) }} · {{ playerName(seat) }}</span>
@@ -495,7 +530,7 @@ onBeforeUnmount(() => {
             <p v-for="record in room.missionHistory" :key="record.round">
               <span>第 {{ record.round }} 次任务</span>
               <strong>{{ record.success ? '成功' : '失败' }}</strong>
-              <small>失败牌 {{ record.fails }} / 阈值 {{ record.threshold }} · 队伍：{{ seatNames(record.team) }}</small>
+              <small>成功牌 {{ record.team.length - record.fails }} · 失败牌 {{ record.fails }} / 阈值 {{ record.threshold }} · 队伍：{{ seatNames(record.team) }}</small>
             </p>
           </div>
 

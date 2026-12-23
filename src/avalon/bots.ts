@@ -3,6 +3,7 @@ import {
   assassinate,
   castVote,
   chooseTeam,
+  continueAfterDiscussion,
   isEvilRole,
   knowledgeFor,
   missionSize,
@@ -172,6 +173,12 @@ export function runBotStep(state: GameState, roles: readonly RoleId[]): boolean 
       if (castVote(state, seat, botVoteChoice(state, seat, roles)) === null) acted = true
     }
     return acted
+  }
+
+  if (state.phase === 'discussion') {
+    // 人机对局无需等真人开口：票型会停留几秒给大家看清，再自动进入下一阶段。
+    if (!state.players.some((player) => player.isBot)) return false
+    return continueAfterDiscussion(state) === null
   }
 
   if (state.phase === 'mission') {
