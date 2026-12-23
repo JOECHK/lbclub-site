@@ -7,6 +7,7 @@ import {
   isEvilRole,
   knowledgeFor,
   missionSize,
+  sendChat,
   submitMission,
   type GameState,
   type MissionChoice,
@@ -103,6 +104,9 @@ export function pickBotTeam(state: GameState, seat: number, roles: readonly Role
 export function botVoteChoice(state: GameState, seat: number, roles: readonly RoleId[]): boolean {
   const role = roles[seat]
   if (!role) return true
+  // 用户自定义房规优先：平民只能投赞成，奥伯伦只能投反对。
+  if (role === 'servant') return true
+  if (role === 'oberon') return false
   if (isEvilRole(role)) {
     const friends = new Set([seat, ...knowledgeFor(seat, roles).flatMap((item) => item.seats)])
     return state.team.some((member) => friends.has(member))
@@ -142,6 +146,21 @@ export function pickBotAssassinationTarget(state: GameState, actor: number, role
   return best[(state.round + actor) % best.length]
 }
 
+/** 人机在轮流发言阶段的发言：按自己的人设和对局势的观察说一句。 */
+export function botSpeech(state: GameState, seat: number, roles: readonly RoleId[]): string {
+  const role = roles[seat]
+  const picks = pickBotTeam(state, seat, roles).map((member) => `${member + 1}号`).join('、')
+  if (role === 'merlin' || role === 'percival') {
+    const known = knowledgeFor(seat, roles).flatMap((item) => item.seats)
+    const suspicious = known.filter((member) => state.team.includes(member) || state.round <= 1).slice(0, 1)
+    if (suspicious.length) return `我更倾向 ${picks} 这个组合，${suspicious[0] + 1}号我先不放心。`
+  }
+  if (state.round === 1) return `首轮信息不多，我倾向 ${picks} 的队伍，大家怎么看？`
+  const last = state.missionHistory[state.missionHistory.length - 1]
+  if (last && !last.success) return `上一轮任务失败了，我建议这轮多考虑 ${picks} 这个组合。`
+  return `我倾向 ${picks} 这个组合，想听听大家的意见。`
+}
+
 /**
  * 房主端执行一步人机行动（在浏览器计时器里调用）。
  * 每个阶段只替尚未行动的人机做决定；真人仍然完全通过自己的手机操作。
@@ -158,6 +177,12 @@ export function runBotStep(state: GameState, roles: readonly RoleId[]): boolean 
     return true
   }
 
+  if (state.phase === 'speech') {
+    const seat = state.speechOrder[state.speechIndex]
+    if (seat === undefined || !isBot(seat)) return false
+    return sendChat(state, seat, botSpeech(state, seat, roles)) === null
+  }
+
   if (state.phase === 'team') {
     if (!isBot(state.leader)) return false
     const seats = pickBotTeam(state, state.leader, roles)
@@ -170,7 +195,7 @@ export function runBotStep(state: GameState, roles: readonly RoleId[]): boolean 
     let acted = false
     for (const seat of pending) {
       if (state.phase !== 'vote') break
-      if (castVote(state, seat, botVoteChoice(state, seat, roles)) === null) acted = true
+      if (castVote(state, seat, botVoteChoice(state, seat, roles), roles[seat]) === null) acted = true
     }
     return acted
   }

@@ -8,6 +8,8 @@ export type ClientAction =
   | { type: 'vote'; approve: boolean }
   | { type: 'mission'; choice: MissionChoice }
   | { type: 'assassinate'; target: number }
+  | { type: 'chat'; text: string }
+  | { type: 'passSpeech' }
 
 export type HostMessage = { type: 'state'; view: PlayerView } | { type: 'error'; message: string }
 

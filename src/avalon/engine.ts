@@ -1,5 +1,5 @@
 export type Camp = 'good' | 'evil'
-export type Phase = 'lobby' | 'reveal' | 'team' | 'vote' | 'discussion' | 'mission' | 'assassination' | 'ended'
+export type Phase = 'lobby' | 'reveal' | 'speech' | 'team' | 'vote' | 'discussion' | 'mission' | 'assassination' | 'ended'
 export type RoleId =
   | 'merlin'
   | 'percival'
@@ -39,7 +39,7 @@ export const ROLE_DEFS: Record<RoleId, RoleDef> = {
     en: 'LOYAL SERVANT',
     camp: 'good',
     summary: '你没有开局信息，只能通过发言、投票和任务记录判断。',
-    hint: '你永远只能出成功牌。',
+    hint: '你永远只能出成功牌。本局自定义规则：平民只能投赞成票。',
   },
   morgana: {
     name: '莫甘娜',
@@ -60,7 +60,7 @@ export const ROLE_DEFS: Record<RoleId, RoleDef> = {
     en: 'OBERON',
     camp: 'evil',
     summary: '你看不见其他坏人，其他坏人也看不见你；但梅林能看见你。',
-    hint: '独来独往的坏人，只能靠自己找队友。',
+    hint: '独来独往的坏人，只能靠自己找队友。本局自定义规则：奥伯伦只能投反对票。',
   },
   minion: {
     name: '士兵',
@@ -125,6 +125,41 @@ export interface Player {
   isBot: boolean
 }
 
+/** 各阶段显示给玩家的倒计时（秒）。0 表示该阶段不设时限。 */
+export const PHASE_SECONDS: Record<Phase, number> = {
+  lobby: 0,
+  reveal: 120,
+  speech: 30,
+  team: 60,
+  vote: 30,
+  discussion: 45,
+  mission: 60,
+  assassination: 45,
+  ended: 0,
+}
+
+function enterPhase(state: GameState, phase: Phase): void {
+  state.phase = phase
+  const seconds = PHASE_SECONDS[phase]
+  state.phaseEndsAt = seconds > 0 ? Date.now() + seconds * 1000 : null
+}
+
+/** 每一轮从当前队长开始，按座位轮流发言。 */
+function beginSpeech(state: GameState): void {
+  state.speechOrder = Array.from({ length: state.count }, (_, index) => (state.leader + index) % state.count)
+  state.speechIndex = 0
+  enterPhase(state, 'speech')
+}
+
+function nextSpeech(state: GameState): void {
+  if (state.speechIndex + 1 >= state.speechOrder.length) {
+    enterPhase(state, 'team')
+    return
+  }
+  state.speechIndex += 1
+  state.phaseEndsAt = Date.now() + PHASE_SECONDS.speech * 1000
+}
+
 export interface VoteResult {
   yes: number[]
   no: number[]
@@ -136,6 +171,35 @@ export interface VoteSummary {
   yesCount: number
   noCount: number
   passed: boolean
+}
+
+/** 对局中公开的提案摘要：只有合计票数，绝不包含谁投了赞成或反对。 */
+export interface ProposalSummary {
+  id: number
+  round: number
+  leader: number
+  team: number[]
+  yesCount: number
+  noCount: number
+  passed: boolean
+}
+
+/** 完整投票表只在终局后发给客户端，用于赛后复盘。 */
+export interface ProposalRecord {
+  id: number
+  round: number
+  leader: number
+  team: number[]
+  yes: number[]
+  no: number[]
+  passed: boolean
+}
+
+export interface ChatMessage {
+  id: number
+  seat: number
+  round: number
+  text: string
 }
 
 export interface MissionRecord {
@@ -159,6 +223,12 @@ export interface GameState {
   voteResult: VoteResult | null
   missionActions: Array<MissionChoice | null>
   missionHistory: MissionRecord[]
+  proposalHistory: ProposalRecord[]
+  speechOrder: number[]
+  speechIndex: number
+  chatLog: ChatMessage[]
+  chatSeq: number
+  phaseEndsAt: number | null
   assassinTarget: number | null
   assassinHit: boolean | null
   winner: Camp | null
@@ -184,6 +254,12 @@ export interface ClientState {
   voteResult: VoteSummary | null
   missionSubmittedCount: number
   missionHistory: Omit<MissionRecord, 'vote'>[]
+  proposalHistory: ProposalSummary[]
+  fullVoteTable: ProposalRecord[] | null
+  speechSeat: number | null
+  speechPosition: number
+  chatLog: ChatMessage[]
+  phaseEndsAt: number | null
   assassinTarget: number | null
   assassinHit: boolean | null
   winner: Camp | null
@@ -218,6 +294,12 @@ export function createRoom(code: string, count: number): GameState {
     voteResult: null,
     missionActions: Array(count).fill(null),
     missionHistory: [],
+    proposalHistory: [],
+    speechOrder: [],
+    speechIndex: 0,
+    chatLog: [],
+    chatSeq: 0,
+    phaseEndsAt: null,
     assassinTarget: null,
     assassinHit: null,
     winner: null,
@@ -254,7 +336,7 @@ export function startGame(state: GameState): RoleId[] | null {
   const deck = BASE_DECKS[state.count]
   if (!deck || deck.length !== state.count) return null
   const roles = shuffle(deck)
-  state.phase = 'reveal'
+  enterPhase(state, 'reveal')
   state.round = 1
   state.leader = randomInt(state.count)
   state.rejectCount = 0
@@ -263,6 +345,11 @@ export function startGame(state: GameState): RoleId[] | null {
   state.voteResult = null
   state.missionActions = Array(state.count).fill(null)
   state.missionHistory = []
+  state.proposalHistory = []
+  state.speechOrder = []
+  state.speechIndex = 0
+  state.chatLog = []
+  state.chatSeq = 0
   state.assassinTarget = null
   state.assassinHit = null
   state.winner = null
@@ -281,7 +368,7 @@ export function acknowledgeRole(state: GameState, seat: number): string | null {
   if (!state.players[seat]) return '座位不存在'
   state.players[seat].ready = true
   if (state.players.every((player) => player.ready)) {
-    state.phase = 'team'
+    beginSpeech(state)
   }
   return null
 }
@@ -299,25 +386,49 @@ export function chooseTeam(state: GameState, actor: number, seats: number[]): st
   state.missionActions = Array(state.count).fill(null)
   if (state.rejectCount >= 4) {
     // 参考站规则：同一轮连续 4 次否决后，第 5 名队长的队伍直接执行任务。
-    state.phase = 'mission'
+    enterPhase(state, 'mission')
   } else {
-    state.phase = 'vote'
+    enterPhase(state, 'vote')
   }
   return null
 }
 
-export function castVote(state: GameState, seat: number, approve: boolean): string | null {
+/**
+ * 用户自定义房规：
+ * - 平民（servant）只能投赞成票；
+ * - 奥伯伦（oberon）只能投反对票。
+ * 返回 null 表示没有限制。
+ */
+export function voteRestrictionFor(role: RoleId | undefined): 'approve' | 'reject' | null {
+  if (role === 'servant') return 'approve'
+  if (role === 'oberon') return 'reject'
+  return null
+}
+
+export function castVote(state: GameState, seat: number, approve: boolean, role?: RoleId | null): string | null {
   if (state.phase !== 'vote') return '现在不在投票阶段'
   if (!state.players[seat]) return '座位不存在'
   if (state.votes[seat] !== null) return '你已经投过票了'
+  const restriction = voteRestrictionFor(role ?? undefined)
+  if (restriction === 'approve' && !approve) return '自定义规则：平民只能投赞成票'
+  if (restriction === 'reject' && approve) return '自定义规则：奥伯伦只能投反对票'
   state.votes[seat] = approve
   if (state.votes.every((vote) => vote !== null)) {
     const yes = state.votes.map((vote, index) => (vote ? index : -1)).filter((index) => index >= 0)
     const no = state.votes.map((vote, index) => (vote === false ? index : -1)).filter((index) => index >= 0)
     const passed = yes.length > state.count / 2
     state.voteResult = { yes, no, passed }
-    // 票型先公开，所有人讨论后再由大屏把流程推进到任务或下一任队长。
-    state.phase = 'discussion'
+    state.proposalHistory.push({
+      id: state.proposalHistory.length + 1,
+      round: state.round,
+      leader: state.leader,
+      team: [...state.team],
+      yes: [...yes],
+      no: [...no],
+      passed,
+    })
+    // 只公开合计票型；所有人讨论后再由大屏把流程推进到任务或新队长。
+    enterPhase(state, 'discussion')
   }
   return null
 }
@@ -327,14 +438,35 @@ export function continueAfterDiscussion(state: GameState): string | null {
   const result = state.voteResult
   if (!result) return '没有可确认的投票结果'
   if (result.passed) {
-    state.phase = 'mission'
+    enterPhase(state, 'mission')
     state.missionActions = Array(state.count).fill(null)
   } else {
     state.rejectCount += 1
     state.leader = (state.leader + 1) % state.count
     state.team = []
-    state.phase = 'team'
+    beginSpeech(state)
   }
+  return null
+}
+
+/** 轮到时在手机上发送一句发言；讨论阶段任何玩家都可以继续补充。 */
+export function sendChat(state: GameState, seat: number, text: string): string | null {
+  if (state.phase !== 'speech' && state.phase !== 'discussion') return '现在不是发言时间'
+  if (!state.players[seat]) return '座位不存在'
+  const clean = typeof text === 'string' ? text.trim().slice(0, 200) : ''
+  if (!clean) return '请输入发言内容'
+  if (state.phase === 'speech' && state.speechOrder[state.speechIndex] !== seat) return '还没轮到你发言'
+  state.chatLog.push({ id: state.chatSeq, seat, round: state.round, text: clean })
+  state.chatSeq += 1
+  if (state.phase === 'speech') nextSpeech(state)
+  return null
+}
+
+/** 当前发言者可以交棒跳过发言。 */
+export function passSpeech(state: GameState, seat: number): string | null {
+  if (state.phase !== 'speech') return '现在不在发言阶段'
+  if (state.speechOrder[state.speechIndex] !== seat) return '还没轮到你发言'
+  nextSpeech(state)
   return null
 }
 
@@ -368,10 +500,10 @@ export function submitMission(
   const goodWins = state.missionHistory.filter((item) => item.success).length
   const evilWins = state.missionHistory.filter((item) => !item.success).length
   if (evilWins >= 3) {
-    state.phase = 'ended'
+    enterPhase(state, 'ended')
     state.winner = 'evil'
   } else if (goodWins >= 3) {
-    state.phase = 'assassination'
+    enterPhase(state, 'assassination')
     state.assassinTarget = null
     state.assassinHit = null
   } else {
@@ -382,7 +514,7 @@ export function submitMission(
     state.votes = Array(state.count).fill(null)
     state.voteResult = null
     state.missionActions = Array(state.count).fill(null)
-    state.phase = 'team'
+    beginSpeech(state)
   }
   return null
 }
@@ -403,7 +535,7 @@ export function assassinate(
   state.assassinTarget = target
   state.assassinHit = roles[target] === 'merlin'
   state.winner = state.assassinHit ? 'evil' : 'good'
-  state.phase = 'ended'
+  enterPhase(state, 'ended')
   return null
 }
 
@@ -485,6 +617,28 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
       threshold: item.threshold,
       success: item.success,
     })),
+    proposalHistory: state.proposalHistory.map((item) => ({
+      id: item.id,
+      round: item.round,
+      leader: item.leader,
+      team: [...item.team],
+      yesCount: item.yes.length,
+      noCount: item.no.length,
+      passed: item.passed,
+    })),
+    fullVoteTable:
+      state.phase === 'ended'
+        ? state.proposalHistory.map((item) => ({
+            ...item,
+            team: [...item.team],
+            yes: [...item.yes],
+            no: [...item.no],
+          }))
+        : null,
+    speechSeat: state.phase === 'speech' ? (state.speechOrder[state.speechIndex] ?? null) : null,
+    speechPosition: state.phase === 'speech' ? state.speechIndex + 1 : 0,
+    chatLog: state.chatLog.map((item) => ({ ...item })),
+    phaseEndsAt: state.phaseEndsAt,
     assassinTarget: state.assassinTarget,
     assassinHit: state.assassinHit,
     winner: state.winner,
@@ -503,9 +657,58 @@ export function toPlayerView(state: GameState, seat: number, roles: readonly Rol
   }
 }
 
+/** 倒计时到点后的兜底推进，由房主端计时器调用。 */
+export function timeoutAdvance(state: GameState, roles: readonly RoleId[]): boolean {
+  if (state.phase === 'speech') {
+    const seat = state.speechOrder[state.speechIndex]
+    if (seat === undefined) return false
+    return passSpeech(state, seat) === null
+  }
+  if (state.phase === 'vote') {
+    const pending = state.players.filter((player) => state.votes[player.seat] === null).map((player) => player.seat)
+    if (!pending.length) return false
+    for (const seat of pending) {
+      if (state.phase !== 'vote') break
+      const approve = voteRestrictionFor(roles[seat]) === 'approve'
+      castVote(state, seat, approve, roles[seat])
+    }
+    return true
+  }
+  if (state.phase === 'discussion') return continueAfterDiscussion(state) === null
+  if (state.phase === 'team') {
+    const leader = state.leader
+    const seats = [leader, ...state.players.map((player) => player.seat).filter((seat) => seat !== leader)].slice(
+      0,
+      missionSize(state),
+    )
+    return chooseTeam(state, leader, seats) === null
+  }
+  if (state.phase === 'mission') {
+    for (const seat of [...state.team]) {
+      if (state.phase !== 'mission') break
+      if (state.missionActions[seat] === null) submitMission(state, seat, 'success', isEvilRole(roles[seat]))
+    }
+    return true
+  }
+  if (state.phase === 'assassination') {
+    const actor = roles.findIndex((role) => isEvilRole(role))
+    if (actor < 0) return false
+    return assassinate(state, actor, (actor + 1) % state.count, roles) === null
+  }
+  if (state.phase === 'reveal') {
+    for (const player of state.players.filter((item) => !item.ready)) {
+      if (state.phase !== 'reveal') break
+      acknowledgeRole(state, player.seat)
+    }
+    return true
+  }
+  return false
+}
+
 export const PHASE_LABEL: Record<Phase, string> = {
   lobby: '等待入座',
   reveal: '身份确认',
+  speech: '轮流发言',
   team: '团队建立',
   vote: '队伍投票',
   discussion: '投票讨论',
@@ -517,6 +720,10 @@ export const PHASE_LABEL: Record<Phase, string> = {
 export function phaseDescription(state: ClientState): string {
   if (state.phase === 'lobby') return '等待所有玩家扫码入座'
   if (state.phase === 'reveal') return '每位玩家只在手机上查看自己的身份'
+  if (state.phase === 'speech') {
+    const seat = state.speechSeat
+    return `第 ${state.speechPosition} / ${state.count} 位发言：${seat === null ? '—' : state.players[seat]?.name ?? '玩家'}`
+  }
   if (state.phase === 'team') return `${state.players[state.leader]?.name ?? '队长'} 正在选择 ${Math.max(0, state.round)} 号任务的队伍`
   if (state.phase === 'vote') return `已投票 ${state.voteCount} / ${state.count}`
   if (state.phase === 'discussion') {

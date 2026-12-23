@@ -17,9 +17,12 @@ import {
   inviteLink,
   isEvilRole,
   missionSize,
+  passSpeech,
   phaseDescription,
+  sendChat,
   startGame,
   submitMission,
+  timeoutAdvance,
   toClientState,
   toPlayerView,
   type GameState,
@@ -40,6 +43,8 @@ const peerMessage = ref('')
 let peer: Peer | null = null
 let disposed = false
 let botTimer: number | null = null
+let clockTimer: number | null = null
+const nowMs = ref(Date.now())
 const connections = new Map<number, DataConnection>()
 const seatOwners = new Map<number, string>()
 
@@ -53,6 +58,18 @@ const votesNeeded = computed(() => Math.floor(room.value.count / 2) + 1)
 const clientState = computed(() => toClientState(room.value, roles.value.length ? roles.value : null))
 const latestMission = computed(() => room.value.missionHistory[room.value.missionHistory.length - 1] ?? null)
 const revealedRoles = computed(() => clientState.value.revealedRoles ?? [])
+const endStats = computed(() => ({
+  proposals: clientState.value.proposalHistory.length,
+  adopted: clientState.value.proposalHistory.filter((item) => item.passed).length,
+  chats: clientState.value.chatLog.length,
+  success: room.value.missionHistory.filter((item) => item.success).length,
+  failed: room.value.missionHistory.filter((item) => !item.success).length,
+}))
+const secondsLeft = computed(() => {
+  if (room.value.phaseEndsAt === null || room.value.phase === 'ended') return null
+  return Math.max(0, Math.ceil((room.value.phaseEndsAt - nowMs.value) / 1000))
+})
+const roundChat = computed(() => room.value.chatLog.filter((message) => message.round === room.value.round).slice(-12))
 const roundCards = computed(() =>
   Array.from({ length: 5 }, (_, index) => {
     const round = index + 1
@@ -70,6 +87,10 @@ function seatLabel(seat: number): string {
 
 function playerName(seat: number): string {
   return room.value.players[seat]?.name ?? `座位 ${seat + 1}`
+}
+
+function revealFor(seat: number) {
+  return revealedRoles.value.find((item) => item.seat === seat)
 }
 
 function seatNames(seats: number[]): string {
@@ -101,7 +122,12 @@ function broadcast() {
 
 function queueBotStep() {
   if (disposed || botTimer !== null) return
-  const delay = room.value.phase === 'discussion' ? 4200 : 650
+  const delay =
+    room.value.phase === 'discussion'
+      ? 4200
+      : room.value.phase === 'speech'
+        ? 1000 + Math.floor(Math.random() * 2000)
+        : 650 + Math.floor(Math.random() * 1200)
   botTimer = window.setTimeout(() => {
     botTimer = null
     if (disposed || roles.value.length === 0) return
@@ -200,13 +226,19 @@ function handleData(conn: DataConnection, raw: unknown) {
       error = chooseTeam(room.value, seat, Array.isArray(raw.team) ? raw.team : [])
       break
     case 'vote':
-      error = castVote(room.value, seat, raw.approve === true)
+      error = castVote(room.value, seat, raw.approve === true, roles.value[seat])
       break
     case 'mission':
       error = submitMission(room.value, seat, raw.choice, isEvilRole(roles.value[seat]))
       break
     case 'assassinate':
       error = assassinate(room.value, seat, raw.target, roles.value)
+      break
+    case 'chat':
+      error = sendChat(room.value, seat, typeof raw.text === 'string' ? raw.text : '')
+      break
+    case 'passSpeech':
+      error = passSpeech(room.value, seat)
       break
   }
   if (error) sendError(conn, error)
@@ -256,12 +288,28 @@ function playAgain() {
   broadcast()
 }
 
-onMounted(startHost)
+function tickPhaseClock() {
+  nowMs.value = Date.now()
+  if (disposed || roles.value.length === 0 || room.value.phaseEndsAt === null) return
+  if (nowMs.value >= room.value.phaseEndsAt) {
+    if (timeoutAdvance(room.value, roles.value)) broadcast()
+    else room.value.phaseEndsAt = null
+  }
+}
+
+onMounted(() => {
+  startHost()
+  clockTimer = window.setInterval(tickPhaseClock, 250)
+})
 onBeforeUnmount(() => {
   disposed = true
   if (botTimer !== null) {
     window.clearTimeout(botTimer)
     botTimer = null
+  }
+  if (clockTimer !== null) {
+    window.clearInterval(clockTimer)
+    clockTimer = null
   }
   for (const conn of connections.values()) conn.close()
   connections.clear()
@@ -297,6 +345,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="ag-room-status">
             <span class="ag-phase-chip">{{ PHASE_LABEL[room.phase] }}</span>
+            <span v-if="secondsLeft !== null" class="ag-phase-timer" :class="{ 'ag-timer-low': secondsLeft <= 10 }">⏱ {{ secondsLeft }}s</span>
             <p>{{ phaseDescription(clientState) }}</p>
             <small>大屏只显示公开信息 · 身份只在每位玩家的手机上</small>
             <small v-if="botCount > 0">人机对局 · 1 名真人 + {{ botCount }} 个机器人</small>
@@ -310,7 +359,7 @@ onBeforeUnmount(() => {
             class="ag-round-card"
             :class="{
               done: !!card.record,
-              active: card.round === room.round && ['team', 'vote', 'discussion', 'mission'].includes(room.phase),
+              active: card.round === room.round && ['speech', 'team', 'vote', 'discussion', 'mission'].includes(room.phase),
               success: card.record?.success,
               fail: card.record && !card.record.success,
             }"
@@ -320,6 +369,23 @@ onBeforeUnmount(() => {
             <small>{{ card.size }} 人</small>
           </div>
         </nav>
+
+        <details v-if="room.phase !== 'lobby'" class="ag-event-log">
+          <summary>📜 对局记录 · 已进行 {{ clientState.proposalHistory.length }} 次提案</summary>
+          <div class="ag-event-list">
+            <p v-for="proposal in clientState.proposalHistory" :key="proposal.id">
+              <span>第 {{ proposal.id }} 次提案 · 第 {{ proposal.round }} 次任务</span>
+              <strong :class="proposal.passed ? 'ok' : 'no'">{{ proposal.passed ? '通过' : '否决' }}</strong>
+              <small>队长 {{ seatLabel(proposal.leader) }} · 队伍 {{ seatNames(proposal.team) }} · 赞成 {{ proposal.yesCount }} · 反对 {{ proposal.noCount }}</small>
+            </p>
+            <p v-for="record in room.missionHistory" :key="`mission-${record.round}`">
+              <span>第 {{ record.round }} 次任务</span>
+              <strong :class="record.success ? 'ok' : 'no'">{{ record.success ? '成功' : '失败' }}</strong>
+              <small>成功牌 {{ record.team.length - record.fails }} · 失败牌 {{ record.fails }} / 阈值 {{ record.threshold }}</small>
+            </p>
+            <p v-if="!clientState.proposalHistory.length" class="ag-event-empty">尚无提案记录</p>
+          </div>
+        </details>
 
         <section v-if="room.phase === 'lobby'" class="ag-lobby">
           <div class="ag-section-copy">
@@ -393,6 +459,28 @@ onBeforeUnmount(() => {
           <p class="ag-progress-text">已确认 <strong>{{ readyCount }} / {{ room.count }}</strong></p>
         </section>
 
+        <section v-else-if="room.phase === 'speech'" class="ag-stage ag-speech-stage">
+          <p class="ag-mini-index">ROUND {{ room.round }} / 5 · ROUND-TABLE SPEECH</p>
+          <h1>轮流发言，听听每个人的判断</h1>
+          <p class="ag-stage-lead">按座位顺序发言，每人一次；手机上的发言会同步到这里，交棒后轮到下一位。</p>
+          <div v-if="clientState.speechSeat !== null" class="ag-speaker-now">
+            <small>SPEAKING NOW / 现在轮到</small>
+            <strong>{{ seatLabel(clientState.speechSeat) }} · {{ playerName(clientState.speechSeat) }}</strong>
+            <span>第 {{ clientState.speechPosition }} / {{ room.count }} 位</span>
+            <b>⏱ {{ secondsLeft ?? '—' }}s</b>
+          </div>
+          <div class="ag-chat-panel">
+            <p class="ag-chat-title">💬 本轮发言</p>
+            <div class="ag-chat-feed">
+              <p v-for="message in roundChat" :key="message.id">
+                <b>{{ seatLabel(message.seat) }} · {{ playerName(message.seat) }}</b>
+                <span>{{ message.text }}</span>
+              </p>
+              <p v-if="!roundChat.length" class="ag-chat-empty">还没有人发言，等第一位玩家开口。</p>
+            </div>
+          </div>
+        </section>
+
         <section v-else-if="room.phase === 'team'" class="ag-stage">
           <p class="ag-mini-index">ROUND {{ room.round }} / 5 · TEAM BUILDING</p>
           <h1>第 {{ room.round }} 次任务 · 正在组队</h1>
@@ -434,8 +522,8 @@ onBeforeUnmount(() => {
             <strong>{{ clientState.voteCount }} / {{ room.count }}</strong>
             <span>已投票</span>
           </div>
-          <p class="ag-stage-lead">赞成票需超过半数（至少 {{ votesNeeded }} 票）才能通过。请玩家在手机上投出“赞成”或“反对”。</p>
-          <p class="ag-fineprint">大屏不会泄露每个人投了什么；所有票到齐后才会显示总票数。</p>
+          <p class="ag-stage-lead">赞成票需超过半数（至少 {{ votesNeeded }} 票）才能通过。请玩家在手机上投出“赞成”或“反对”。<strong>本局自定义规则：平民只能投赞成，奥伯伦只能投反对。</strong></p>
+          <p class="ag-fineprint">对局中只公布合计票数，不公开每个人投了什么；终局后可在投票表查看。</p>
           <div v-if="clientState.voteResult && clientState.voteResult.passed" class="ag-result-banner good">
             投票通过：赞成 {{ clientState.voteResult.yesCount }} · 反对 {{ clientState.voteResult.noCount }}
           </div>
@@ -454,7 +542,18 @@ onBeforeUnmount(() => {
             <span>反对 {{ clientState.voteResult?.noCount ?? 0 }} 票</span>
             <small>过半数通过 · 至少需要 {{ votesNeeded }} 票</small>
           </div>
-          <p class="ag-vote-private">🔒 个人投票不公开 · 仅公布合计票数</p>
+          <p class="ag-vote-private">🔒 对局中只公开合计票数 · 终局后可查投票表</p>
+
+          <div class="ag-chat-panel ag-discussion-chat">
+            <p class="ag-chat-title">💬 讨论发言 <span>剩 {{ secondsLeft ?? '—' }} 秒</span></p>
+            <div class="ag-chat-feed">
+              <p v-for="message in roundChat" :key="message.id">
+                <b>{{ seatLabel(message.seat) }} · {{ playerName(message.seat) }}</b>
+                <span>{{ message.text }}</span>
+              </p>
+              <p v-if="!roundChat.length" class="ag-chat-empty">还没有讨论发言，请玩家在手机上聊聊这轮票型。</p>
+            </div>
+          </div>
 
           <div class="ag-discussion-block">
             <p class="ag-mini-index">DISCUSSION · 讨论阶段</p>
@@ -514,6 +613,12 @@ onBeforeUnmount(() => {
           </p>
           <p v-else class="ag-stage-lead">三次任务失败，坏人用破坏改写了圆桌的命运。</p>
 
+          <p class="ag-end-stats">
+            本局共 <strong>{{ endStats.proposals }}</strong> 次提案（通过 {{ endStats.adopted }} 次）· 讨论发言
+            <strong>{{ endStats.chats }}</strong> 条 · 任务 <strong>{{ endStats.success }}</strong> 成功 /
+            <strong>{{ endStats.failed }}</strong> 失败
+          </p>
+
           <div class="ag-reveal-grid">
             <article v-for="reveal in revealedRoles" :key="reveal.seat" class="ag-reveal-card" :class="reveal.camp">
               <img class="ag-reveal-portrait" :src="ROLE_ART[reveal.roleId]" alt="" />
@@ -532,6 +637,33 @@ onBeforeUnmount(() => {
               <strong>{{ record.success ? '成功' : '失败' }}</strong>
               <small>成功牌 {{ record.team.length - record.fails }} · 失败牌 {{ record.fails }} / 阈值 {{ record.threshold }} · 队伍：{{ seatNames(record.team) }}</small>
             </p>
+          </div>
+
+          <div class="ag-vote-table-wrap">
+            <h2>投票表 · 终局复盘</h2>
+            <p class="ag-vote-table-note">对局中只公布合计票数；现在可以回看每个人每一次的投票。</p>
+            <table class="ag-vote-table">
+              <thead>
+                <tr>
+                  <th>玩家</th>
+                  <th v-for="proposal in clientState.fullVoteTable ?? []" :key="proposal.id">
+                    提案 {{ proposal.id }} · {{ proposal.passed ? '通过' : '否决' }}
+                    <small>第 {{ proposal.round }} 次任务 · 队长 {{ seatLabel(proposal.leader) }}<br />队伍：{{ seatNames(proposal.team) }}</small>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="player in room.players" :key="player.seat">
+                  <td>
+                    {{ seatLabel(player.seat) }} · {{ player.name }}
+                    <small>{{ revealFor(player.seat)?.name }} · {{ revealFor(player.seat)?.camp === 'evil' ? '邪恶阵营' : '好人阵营' }}</small>
+                  </td>
+                  <td v-for="proposal in clientState.fullVoteTable ?? []" :key="proposal.id">
+                    {{ proposal.leader === player.seat ? '队长 · ' : '' }}{{ proposal.yes.includes(player.seat) ? '赞成' : proposal.no.includes(player.seat) ? '反对' : '—' }}{{ proposal.team.includes(player.seat) ? '（队员）' : '' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           <div class="ag-end-actions">

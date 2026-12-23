@@ -21,6 +21,10 @@ const notice = ref('')
 const yourName = ref('')
 const selectedTeam = ref<number[]>([])
 const selectedTarget = ref<number | null>(null)
+const speechDraft = ref('')
+const chatDraft = ref('')
+const nowMs = ref(Date.now())
+let clockTimer: number | null = null
 let nameTouched = false
 
 let peer: Peer | null = null
@@ -38,6 +42,22 @@ const requiredTeam = computed(() => {
   return getPlayerRow(client.value.count).sizes[Math.max(0, client.value.round - 1)] ?? 0
 })
 const isMissionMember = computed(() => !!client.value && client.value.team.includes(mySeat.value))
+const voteRestriction = computed<'approve' | 'reject' | null>(() => {
+  const roleId = view.value?.role?.id
+  if (roleId === 'servant') return 'approve'
+  if (roleId === 'oberon') return 'reject'
+  return null
+})
+const secondsLeft = computed(() => {
+  const state = client.value
+  if (!state || state.phaseEndsAt === null || state.phase === 'ended') return null
+  return Math.max(0, Math.ceil((state.phaseEndsAt - nowMs.value) / 1000))
+})
+const roundChat = computed(() => {
+  const state = client.value
+  if (!state) return []
+  return state.chatLog.filter((message) => message.round === state.round).slice(-15)
+})
 
 const connectionText = computed(() => {
   if (connectionState.value === 'connected') return '已连接房主'
@@ -229,11 +249,31 @@ function submitAssassination() {
   sendAction({ type: 'assassinate', target: selectedTarget.value })
 }
 
+function submitSpeech() {
+  const text = speechDraft.value.trim()
+  if (!text) return
+  sendAction({ type: 'chat', text })
+  speechDraft.value = ''
+}
+
+function skipSpeech() {
+  sendAction({ type: 'passSpeech' })
+}
+
+function sendChatMessage() {
+  const text = chatDraft.value.trim()
+  if (!text) return
+  sendAction({ type: 'chat', text })
+  chatDraft.value = ''
+}
+
 watch(
   () => (client.value ? `${client.value.phase}|${client.value.round}|${client.value.leader}` : ''),
   () => {
     selectedTeam.value = []
     selectedTarget.value = null
+    speechDraft.value = ''
+    chatDraft.value = ''
   },
 )
 
@@ -251,11 +291,15 @@ onMounted(() => {
   }
   ensureClientId()
   connect()
+  clockTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 250)
 })
 
 onBeforeUnmount(() => {
   disposed = true
   if (retryTimer !== null) window.clearTimeout(retryTimer)
+  if (clockTimer !== null) window.clearInterval(clockTimer)
   conn?.close()
   peer?.destroy()
   peer = null
@@ -273,6 +317,7 @@ onBeforeUnmount(() => {
           <p>房间 {{ roomCode }} · {{ connectionText }}</p>
         </div>
         <span class="ag-connection-dot" :class="connectionState"></span>
+        <span v-if="secondsLeft !== null" class="ag-seat-timer" :class="{ 'ag-timer-low': secondsLeft <= 10 }">⏱ {{ secondsLeft }}s</span>
       </header>
 
       <p v-if="notice" class="ag-notice" role="status">{{ notice }}</p>
@@ -357,9 +402,37 @@ onBeforeUnmount(() => {
             <p v-else class="ag-knowledge-empty">这张身份牌没有额外的开局信息。</p>
           </article>
           <button class="btn btn-primary ag-ack-btn" type="button" :disabled="myPlayer?.ready" @click="acknowledge">
-            {{ myPlayer?.ready ? '✓ 已确认 · 等待其他玩家' : '我已记住，进入讨论 →' }}
+            {{ myPlayer?.ready ? '✓ 已确认 · 等待其他玩家' : '我已记住，进入发言 →' }}
           </button>
           <p class="ag-warn-line">看完请收起手机，别让身边的人看到屏幕。</p>
+        </section>
+
+        <section v-else-if="client.phase === 'speech'" class="ag-seat-section ag-seat-speech">
+          <p class="ag-mini-index">ROUND {{ client.round }} / 5 · ROUND-TABLE SPEECH</p>
+          <h1 v-if="client.speechSeat === mySeat">轮到你发言</h1>
+          <h1 v-else>轮到 {{ seatName(client.speechSeat ?? client.leader) }} 发言</h1>
+          <p class="ag-stage-lead">
+            <template v-if="client.speechSeat === mySeat">说说你的判断或建议；发送后自动把发言棒交给下一位。</template>
+            <template v-else>先听听别人的想法。轮到你时，手机会自动切换成发言输入框。</template>
+          </p>
+          <p class="ag-progress-text" :class="{ 'ag-timer-low': secondsLeft !== null && secondsLeft <= 10 }">发言顺序 {{ client.speechPosition }} / {{ client.count }} · ⏱ {{ secondsLeft ?? '—' }}s</p>
+          <div class="ag-chat-panel">
+            <p class="ag-chat-title">💬 本轮发言</p>
+            <div class="ag-chat-feed">
+              <p v-for="message in roundChat" :key="message.id">
+                <b>{{ seatLabel(message.seat) }} · {{ seatName(message.seat) }}</b>
+                <span>{{ message.text }}</span>
+              </p>
+              <p v-if="!roundChat.length" class="ag-chat-empty">还没有人发言。</p>
+            </div>
+          </div>
+          <template v-if="client.speechSeat === mySeat">
+            <textarea v-model="speechDraft" class="ag-chat-input" maxlength="200" placeholder="说说你的判断…（最多 200 字）"></textarea>
+            <div class="ag-chat-actions">
+              <button type="button" class="btn btn-primary" :disabled="!speechDraft.trim()" @click="submitSpeech">发送发言</button>
+              <button type="button" class="btn btn-ghost" @click="skipSpeech">交棒 · 跳过</button>
+            </div>
+          </template>
         </section>
 
         <section v-else-if="client.phase === 'team' && isLeader" class="ag-seat-section">
@@ -408,10 +481,12 @@ onBeforeUnmount(() => {
             <span v-for="seatNo in client.team" :key="seatNo">{{ client.players[seatNo].avatar }} {{ seatLabel(seatNo) }} · {{ client.players[seatNo].name }}</span>
           </div>
           <div v-if="view?.yourVote === null" class="ag-vote-buttons">
-            <button type="button" class="btn btn-primary" @click="vote(true)">赞成</button>
-            <button type="button" class="btn btn-ghost" @click="vote(false)">反对</button>
+            <button type="button" class="btn btn-primary" :disabled="voteRestriction === 'reject'" @click="vote(true)">赞成</button>
+            <button type="button" class="btn btn-ghost" :disabled="voteRestriction === 'approve'" @click="vote(false)">反对</button>
           </div>
           <p v-else class="ag-your-vote">你已投票：<strong>{{ view?.yourVote ? '赞成' : '反对' }}</strong>，等其他人…</p>
+          <p v-if="voteRestriction === 'approve'" class="ag-vote-rule">自定义规则：你是平民，只能投赞成票。</p>
+          <p v-else-if="voteRestriction === 'reject'" class="ag-vote-rule">自定义规则：你是奥伯伦，只能投反对票。</p>
           <p class="ag-progress-text">已投 {{ client.voteCount }} / {{ client.count }}</p>
         </section>
 
@@ -419,18 +494,32 @@ onBeforeUnmount(() => {
           <p class="ag-mini-index">ROUND {{ client.round }} / 5 · VOTE REVEAL</p>
           <h1>投票结果</h1>
           <p class="ag-stage-lead">
-            {{ client.voteResult?.passed ? '提案通过。' : '提案被否决。' }} 个人投票不公开，只看合计票数，再一起讨论。
+            {{ client.voteResult?.passed ? '提案通过。' : '提案被否决。' }} 对局中只公布合计票数，终局后可查看投票表。
           </p>
           <div class="ag-vote-tally" :class="client.voteResult?.passed ? 'good' : 'failed'">
             <span class="ag-vote-verdict">{{ client.voteResult?.passed ? '通过' : '否决' }}</span>
             <strong>赞成 {{ client.voteResult?.yesCount ?? 0 }} 票</strong>
             <span>反对 {{ client.voteResult?.noCount ?? 0 }} 票</span>
           </div>
-          <p class="ag-vote-private">🔒 个人投票不公开 · 仅公布合计票数</p>
+          <p class="ag-vote-private">🔒 对局中只公开合计票数 · 终局后可查投票表</p>
           <div class="ag-discussion-block">
             <p class="ag-mini-index">DISCUSSION · 讨论阶段</p>
             <h2>请先讨论，再继续</h2>
             <p>票数已经公布。说说你的判断，听听其他人的想法；讨论结束后，由房主大屏点击“讨论结束”。</p>
+          </div>
+          <div class="ag-chat-panel ag-discussion-chat">
+            <p class="ag-chat-title">💬 讨论发言 <span>剩 {{ secondsLeft ?? '—' }} 秒</span></p>
+            <div class="ag-chat-feed">
+              <p v-for="message in roundChat" :key="message.id">
+                <b>{{ seatLabel(message.seat) }} · {{ seatName(message.seat) }}</b>
+                <span>{{ message.text }}</span>
+              </p>
+              <p v-if="!roundChat.length" class="ag-chat-empty">还没有讨论发言，先说两句吧。</p>
+            </div>
+            <div class="ag-chat-actions">
+              <textarea v-model="chatDraft" class="ag-chat-input" maxlength="200" placeholder="说点什么…（会同步到大屏）"></textarea>
+              <button type="button" class="btn btn-primary" :disabled="!chatDraft.trim()" @click="sendChatMessage">发送</button>
+            </div>
           </div>
         </section>
 
@@ -496,6 +585,25 @@ onBeforeUnmount(() => {
             <small>你的身份</small>
             <strong>{{ view?.role?.name }} · {{ view?.role?.en }}</strong>
           </div>
+          <details v-if="client.fullVoteTable?.length" class="ag-seat-vote-table">
+            <summary>查看本局投票表</summary>
+            <table>
+              <thead>
+                <tr>
+                  <th>玩家</th>
+                  <th v-for="proposal in client.fullVoteTable" :key="proposal.id">提案 {{ proposal.id }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="player in client.players" :key="player.seat">
+                  <td>{{ seatLabel(player.seat) }} {{ player.name }}</td>
+                  <td v-for="proposal in client.fullVoteTable" :key="proposal.id">
+                    {{ proposal.yes.includes(player.seat) ? '赞成' : proposal.no.includes(player.seat) ? '反对' : '—' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </details>
           <p class="ag-progress-text">本局身份已公开 · 等房主开下一局</p>
           <a class="btn btn-ghost" href="#boardgames">回到桌面游戏角</a>
         </section>

@@ -117,7 +117,7 @@ onMounted(() => {
           <ol class="ag-howto">
             <li><span>1</span><div><strong>电脑开房间</strong><p>选 5–10 人，把房间大屏留在电脑上。</p></div></li>
             <li><span>2</span><div><strong>扫码入座</strong><p>全桌只有一个邀请二维码，手机扫码后自动分配空位；身份只发到各自手机，不会出现在大屏上。</p></div></li>
-            <li><span>3</span><div><strong>按提示走完一夜</strong><p>看身份 → 组队 → 投票 → 出任务牌 → 刺杀，规则和阶段提示都在手机上。</p></div></li>
+            <li><span>3</span><div><strong>按提示走完一夜</strong><p>看身份 → 轮流发言 → 组队 → 投票 → 出任务牌 → 刺杀，规则、倒计时和阶段提示都在手机上。</p></div></li>
           </ol>
           <div class="ag-guide-links">
             <a href="#/avalon">先读一遍规则手册 <span>↗</span></a>
@@ -132,7 +132,7 @@ onMounted(() => {
           <h2>与机器人游戏</h2>
           <p>
             一个人也能出牌。你坐 01 号位，其余 {{ selectedCount - 1 }} 个座位由人机玩家补齐：
-            它们会看身份、组队、投票、出任务牌，并在三次任务成功后参与指认梅林。
+            它们会看身份、轮流发言、组队、投票、出任务牌，并在三次任务成功后参与指认梅林。
           </p>
           <div class="ag-ai-points">
             <span><b>1</b> 名真人</span>
@@ -150,9 +150,10 @@ onMounted(() => {
       </section>
 
       <section class="ag-play-notes">
-        <p><strong>基础版能玩什么：</strong>5–10 人标准流程、8 个基础角色、任务成功/失败判定与终局公开身份。</p>
+        <p><strong>基础版能玩什么：</strong>5–10 人标准流程、8 个基础角色、任务成功/失败判定与终局公开身份；每轮有轮流发言、讨论聊天和倒计时。</p>
+        <p><strong>本局自定义规则：</strong>平民只能投赞成票，奥伯伦只能投反对票。</p>
         <p><strong>人机对战：</strong>不用等人，1 名真人 + 最多 9 个机器人也能走完整局。</p>
-        <p><strong>还暂时没有：</strong>扩展角色、账号系统、自动主持与花式计时。</p>
+        <p><strong>还暂时没有：</strong>扩展角色、账号系统、语音。</p>
       </section>
     </main>
   </div>
