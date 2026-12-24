@@ -169,6 +169,9 @@ function holdIdentity() {
   if (client.value?.phase === 'lobby' || client.value?.phase === 'ended') return
   identityHeld.value = true
   identityViewed.value = true
+  nextTick(() => {
+    document.querySelector('.ag-role-reveal')?.scrollIntoView({ block: 'start' })
+  })
 }
 
 function releaseIdentity() {
@@ -821,12 +824,12 @@ onBeforeUnmount(() => {
               </div>
               <p v-else class="ag-knowledge-empty">这张身份牌没有额外的开局信息。</p>
             </article>
-            <button class="btn btn-primary ag-ack-btn" type="button" :disabled="myPlayer?.ready || !identityViewed" @click="acknowledge">
-              {{ myPlayer?.ready ? '✓ 已确认 · 等待其他玩家' : identityViewed ? '我已记住，进入发言 →' : '先按住上面的身份牌查看' }}
-            </button>
-            <p class="ag-warn-line">看完请收起手机，别让身边的人看到屏幕。</p>
           </template>
           <p v-else class="ag-stage-lead">按住身份牌查看；松手就盖住。</p>
+          <button v-if="identityViewed || myPlayer?.ready" class="btn btn-primary ag-ack-btn" type="button" :disabled="myPlayer?.ready || !identityViewed" @click="acknowledge">
+            {{ myPlayer?.ready ? '✓ 已确认 · 等待其他玩家' : '我已记住，进入发言 →' }}
+          </button>
+          <p v-if="identityViewed || myPlayer?.ready" class="ag-warn-line">看完请收起手机，别让身边的人看到屏幕。</p>
         </section>
 
         <section v-else-if="client.phase === 'speech'" class="ag-seat-section ag-seat-speech" aria-live="polite">
