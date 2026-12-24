@@ -90,7 +90,7 @@ const roles: Role[] = [
   {
     id: 'minion',
     no: '07',
-    name: '士兵',
+    name: '爪牙',
     en: 'MINION',
     camp: 'evil',
     ability: '认识其他坏人（奥伯伦除外），可以出成功或失败。',
@@ -102,8 +102,8 @@ const roles: Role[] = [
     name: '刺客',
     en: 'ASSASSIN',
     camp: 'evil',
-    ability: '三次任务成功后，与坏人商议并指认梅林。',
-    tip: '猜中梅林，坏人立刻翻盘。原版独立角色。',
+    ability: '三次任务成功后，只有刺客能指认梅林。',
+    tip: '猜中梅林，坏人立刻翻盘。',
   },
 ]
 
@@ -226,8 +226,8 @@ function scrollToId(id: string) {
           </article>
           <article class="avalon-win-card avalon-win-evil">
             <p class="avalon-win-label">EVIL · 坏人阵营</p>
-            <h3>3 次任务失败<br /><span>或刺杀梅林</span></h3>
-            <p>三次任务失败立即获胜；三次任务成功后，刺客（或邪恶阵营）指认梅林——猜中，坏人也获胜。</p>
+            <h3>3 次任务失败<br /><span>或刺杀梅林 · 5 次否决</span></h3>
+            <p>三次任务失败立即获胜；三次任务成功后，刺客指认梅林——猜中，坏人也获胜。同一轮连续 5 次组队提案被否决，坏人也立即获胜。</p>
           </article>
         </div>
       </section>
@@ -247,7 +247,7 @@ function scrollToId(id: string) {
             <div class="avalon-flow-body">
               <h3>队长组队，全员投票</h3>
               <p>队长按人数表提名任务队员。所有玩家（包括队长）都要投票：<strong>赞成票必须超过半数</strong>才通过；平票视为否决。</p>
-              <small>被否决不算任务失败：队长顺时针换成下一位，重新提名同一轮任务。原版连续 5 次否决，坏人立即获胜；参考站线上版是 4 次否决后，第 5 位队长直接派队。</small>
+              <small>被否决不算任务失败：队长顺时针换成下一位，重新提名同一轮任务。同一轮连续 5 次组队提案被否决，坏人立即获胜。</small>
             </div>
           </li>
           <li>
@@ -270,7 +270,7 @@ function scrollToId(id: string) {
             <div class="avalon-flow-body">
               <h3>三次任务成功，还要刺杀梅林</h3>
               <p>好人累计 3 次任务成功后，进入刺杀阶段：原版由刺客和坏人同伴商议，指认一名玩家为梅林。猜中，坏人获胜；猜错，好人获胜。</p>
-              <small>参考站的线上版由邪恶阵营共同执行刺杀。没有梅林的变体不进入刺杀阶段，三次任务成功即好人获胜。</small>
+              <small>三次任务成功后由刺客单独指认梅林；猜错，好人获胜。</small>
             </div>
           </li>
         </ol>
@@ -413,11 +413,11 @@ function scrollToId(id: string) {
               </div>
               <div>
                 <span>EVIL · 坏人 2</span>
-                <strong>莫甘娜 · 莫德雷德</strong>
+                <strong>莫甘娜 · 刺客</strong>
               </div>
             </div>
             <p class="avalon-setup-note">
-              参考站推荐配置（无独立刺客，三次任务成功后由邪恶阵营执行刺杀）。先熟悉组队、投票和任务，再慢慢加角色。
+              标准 5 人配置：梅林 · 派西维尔 · 平民 对 莫甘娜 · 刺客。先熟悉组队、投票和任务，再慢慢加角色。
             </p>
           </article>
 
@@ -491,7 +491,7 @@ function scrollToId(id: string) {
             </a>
           </div>
           <p class="avalon-source-note">
-            本页按参考站中文站整理。该站线上版和原版桌游略有不同：同一任务连续 4 次否决后，第 5 位队长直接派队（原版为 5 次否决后坏人获胜）；刺杀由邪恶阵营处理（原版为独立刺客）。线下开局前，请先约定采用哪套规则。
+            本页按标准阿瓦隆桌游规则整理：同一轮连续 5 次组队提案被否决，坏人立即获胜；三次任务成功后，只有刺客本人指认梅林。
           </p>
         </div>
       </section>

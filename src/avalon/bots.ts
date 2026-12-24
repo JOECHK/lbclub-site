@@ -218,11 +218,10 @@ export function runBotStep(state: GameState, roles: readonly RoleId[]): boolean 
   }
 
   if (state.phase === 'assassination') {
-    const evilSeats = state.players.filter((player) => isEvilRole(roles[player.seat])).map((player) => player.seat)
-    // 只要还有真人握有邪恶角色，就把最后的指认留给真人；只有全为好人/全机器坏人时才自动出手。
-    if (evilSeats.length === 0 || evilSeats.some((seat) => !isBot(seat))) return false
-    const actor = evilSeats[0]
-    return assassinate(state, actor, pickBotAssassinationTarget(state, actor, roles), roles) === null
+    const assassinSeat = roles.findIndex((role) => role === 'assassin')
+    // 只有刺客本人能指认梅林；刺客是真人时，把最后的决定留给真人。
+    if (assassinSeat < 0 || !isBot(assassinSeat)) return false
+    return assassinate(state, assassinSeat, pickBotAssassinationTarget(state, assassinSeat, roles), roles) === null
   }
 
   return false

@@ -1,5 +1,18 @@
 export type Camp = 'good' | 'evil'
 export type Phase = 'lobby' | 'reveal' | 'speech' | 'team' | 'vote' | 'discussion' | 'mission' | 'assassination' | 'ended'
+export type EndReason = 'evil_missions' | 'five_rejects' | 'assassination' | 'good_survives'
+export const AVALON_STEPS = ['看身份', '轮流发言', '组队', '投票', '讨论', '出任务', '刺杀'] as const
+
+export function phaseStepIndex(phase: Phase): number {
+  if (phase === 'lobby' || phase === 'reveal') return 0
+  if (phase === 'speech') return 1
+  if (phase === 'team') return 2
+  if (phase === 'vote') return 3
+  if (phase === 'discussion') return 4
+  if (phase === 'mission') return 5
+  if (phase === 'assassination') return 6
+  return AVALON_STEPS.length
+}
 export type RoleId =
   | 'merlin'
   | 'percival'
@@ -63,7 +76,7 @@ export const ROLE_DEFS: Record<RoleId, RoleDef> = {
     hint: '独来独往的坏人，只能靠自己找队友。本局自定义规则：奥伯伦只能投反对票。',
   },
   minion: {
-    name: '士兵',
+    name: '爪牙',
     en: 'MINION',
     camp: 'evil',
     summary: '你认识其他坏人（奥伯伦除外），可以出成功或失败。',
@@ -73,7 +86,7 @@ export const ROLE_DEFS: Record<RoleId, RoleDef> = {
     name: '刺客',
     en: 'ASSASSIN',
     camp: 'evil',
-    summary: '三次任务成功后，与邪恶阵营一起指认梅林。',
+    summary: '三次任务成功后，只有你能指认梅林。',
     hint: '猜中梅林，坏人立刻翻盘。',
   },
 }
@@ -103,17 +116,119 @@ export function getPlayerRow(count: number): PlayerRow {
   return row
 }
 
+export const AVALON_RULE_VERSION = '标准阿瓦隆 · 本桌自定义票规'
+
+export const AVALON_CORE_RULES = [
+  '胜利：好人完成 3 次任务后进入刺杀；刺客猜中梅林则坏人翻盘，猜错则好人获胜。坏人让 3 次任务失败即胜。',
+  '投票：赞成票超过半数通过；连续 5 次组队提案被否决，坏人立即获胜。',
+  '任务：失败票达到本轮门槛即失败（7 人及以上第 4 轮双失败，要 2 张；其余轮 1 张）。本桌自定义：平民只能投赞成，奥伯伦只能投反对。',
+]
+
+export interface AvalonPhaseGuide {
+  phase: Phase
+  title: string
+  text: string
+}
+
+export const AVALON_PHASE_GUIDE: AvalonPhaseGuide[] = [
+  { phase: 'lobby', title: '等待入座', text: '人齐后自动发牌；开局前会公示本桌配置。' },
+  { phase: 'reveal', title: '看身份', text: '在手机上按住查看自己的身份，松手即遮，不公开。' },
+  { phase: 'speech', title: '轮流发言', text: '从队长起按座位顺序；每人秒数按人数自动分配，当前玩家点「说完了」可提前交棒，超时只提醒。' },
+  { phase: 'team', title: '组队', text: '队长提名本轮任务人数，人够后才能提交。' },
+  { phase: 'vote', title: '投票', text: '所有人投赞成或反对，赞成票超过半数才通过。' },
+  { phase: 'discussion', title: '讨论', text: '逐人票型公开；讨论后由房主叫停，进入任务或换队长。' },
+  { phase: 'mission', title: '出任务', text: '任务队员暗选成功或失败，失败票达到门槛则该次任务失败。' },
+  { phase: 'assassination', title: '刺杀', text: '好人 3 次任务成功后，刺客指认梅林；猜中坏人胜，猜错好人胜。' },
+  { phase: 'ended', title: '本局结束', text: '查看结果；房主可以开下一局。' },
+]
+
+/** 开局前 lobby 公示用的一句话配置摘要。 */
+export function avalonConfigSummary(count: number): string {
+  const row = getPlayerRow(count)
+  const doubleLine = row.doubleRound ? ` · 第 ${row.doubleRound} 轮双失败` : ''
+  return `${count} 人局 · 好人 ${row.good} / 坏人 ${row.evil} · 5 轮任务人数 ${row.sizes.join(' / ')}${doubleLine} · 连续 5 次否决坏人胜`
+}
+
 /**
  * 基础局发牌表：只使用规则手册里的八个基础角色，不含扩展。
  * 每个座位一张角色牌；顺序由开局时的安全洗牌决定。
  */
 export const BASE_DECKS: Record<number, RoleId[]> = {
-  5: ['merlin', 'percival', 'servant', 'morgana', 'mordred'],
+  5: ['merlin', 'percival', 'servant', 'morgana', 'assassin'],
   6: ['merlin', 'percival', 'servant', 'servant', 'morgana', 'assassin'],
-  7: ['merlin', 'percival', 'servant', 'servant', 'morgana', 'assassin', 'mordred'],
+  7: ['merlin', 'percival', 'servant', 'servant', 'morgana', 'assassin', 'oberon'],
   8: ['merlin', 'percival', 'servant', 'servant', 'servant', 'morgana', 'assassin', 'minion'],
-  9: ['merlin', 'percival', 'servant', 'servant', 'servant', 'servant', 'morgana', 'assassin', 'oberon'],
+  9: ['merlin', 'percival', 'servant', 'servant', 'servant', 'servant', 'morgana', 'assassin', 'mordred'],
   10: ['merlin', 'percival', 'servant', 'servant', 'servant', 'servant', 'morgana', 'assassin', 'mordred', 'oberon'],
+}
+
+/**
+ * R-09：自定义配牌可选的基础角色池（只用规则手册八个基础角色，不含扩展）。
+ */
+export const ROLE_CONFIG_POOL: RoleId[] = ['merlin', 'percival', 'servant', 'morgana', 'mordred', 'oberon', 'minion', 'assassin']
+
+/** R-09：返回自定义牌组的全部校验错误；空数组 = 合法。 */
+export function roleDeckErrors(count: number, deck: readonly RoleId[]): string[] {
+  const errors: string[] = []
+  const row = PLAYER_ROWS.find((item) => item.players === count)
+  if (!row) return [`不支持的玩家人数：${count}`]
+  if (!Array.isArray(deck)) return ['角色配置无效']
+  const list = deck as readonly RoleId[]
+  const unknown = Array.from(new Set(list.filter((role) => !ROLE_CONFIG_POOL.includes(role))))
+  if (unknown.length) errors.push(`未知角色：${unknown.join('、')}`)
+  const merlin = list.filter((role) => role === 'merlin').length
+  if (merlin !== 1) errors.push(`必须且只能有 1 名梅林，当前 ${merlin} 名`)
+  const assassin = list.filter((role) => role === 'assassin').length
+  if (assassin !== 1) errors.push(`必须且只能有 1 名刺客，当前 ${assassin} 名`)
+  if (list.length !== count) errors.push(`牌组共 ${list.length} 张，必须正好 ${count} 张`)
+  const good = list.filter((role) => ROLE_DEFS[role]?.camp === 'good').length
+  const evil = list.length - good
+  if (good !== row.good || evil !== row.evil) {
+    errors.push(`阵营名额不符：好人 ${good} 名 / 坏人 ${evil} 名，应为 好人 ${row.good} 名 / 坏人 ${row.evil} 名`)
+  }
+  return errors
+}
+
+/** R-09：校验自定义牌组，合法返回 null，否则返回第一条错误。 */
+export function validateRoleDeck(count: number, deck: readonly RoleId[]): string | null {
+  return roleDeckErrors(count, deck)[0] ?? null
+}
+
+/** R-09：把牌组压缩成公示用的角色数量摘要（只谈角色数量，不含任何座位分配）。 */
+export function roleDeckSummary(deck: readonly RoleId[]): string {
+  const counts = new Map<RoleId, number>()
+  for (const role of deck) counts.set(role, (counts.get(role) ?? 0) + 1)
+  return ROLE_CONFIG_POOL.filter((role) => (counts.get(role) ?? 0) > 0)
+    .map((role) => `${ROLE_DEFS[role].name} ${counts.get(role)}`)
+    .join(' · ')
+}
+
+export interface RoleConfigView {
+  mode: 'standard' | 'custom'
+  summary: string
+  errors: string[]
+}
+
+/** R-09：lobby 公示用的角色配置视图（标准/自定义 + 摘要 + 校验错误），全部是公开信息。 */
+export function roleConfigOf(state: GameState): RoleConfigView {
+  const custom = state.roleDeck ?? null
+  const deck = custom === null ? (BASE_DECKS[state.count] ?? []) : custom
+  const errors = custom === null ? [] : roleDeckErrors(state.count, custom)
+  return {
+    mode: custom === null ? 'standard' : 'custom',
+    summary: `${custom === null ? '标准配置' : '自定义配置'}：${roleDeckSummary(deck)}`,
+    errors,
+  }
+}
+
+/**
+ * R-09：房主设置本桌角色配置（null = 恢复标准牌组）。仅 lobby 可用。
+ * 不合法也先存下让界面标红并禁止开局；返回第一条错误，合法返回 null；非 lobby 返回错误文案。
+ */
+export function setRoleDeck(state: GameState, deck: readonly RoleId[] | null): string | null {
+  if (state.phase !== 'lobby') return '只能在等待入座阶段调整角色配置'
+  state.roleDeck = deck === null ? null : [...deck]
+  return deck === null ? null : (roleDeckErrors(state.count, deck)[0] ?? null)
 }
 
 export interface Player {
@@ -129,7 +244,7 @@ export interface Player {
 export const PHASE_SECONDS: Record<Phase, number> = {
   lobby: 0,
   reveal: 120,
-  speech: 30,
+  speech: 15,
   team: 60,
   vote: 30,
   discussion: 45,
@@ -138,9 +253,23 @@ export const PHASE_SECONDS: Record<Phase, number> = {
   ended: 0,
 }
 
+/** 整轮发言预算（秒）：人数越多，每人越短，但一轮总时长不超过这个数。 */
+export const SPEECH_TOTAL_SECONDS = 90
+
+/** 5–10 人自动分配发言秒数：总预算 90 秒封顶，每人最多 20 秒。 */
+export function speechSecondsFor(count: number): number {
+  if (count < 5 || count > 10) return PHASE_SECONDS.speech
+  return Math.max(8, Math.min(20, Math.floor(SPEECH_TOTAL_SECONDS / count)))
+}
+
+/** 各阶段实际倒计时秒数；发言阶段按人数自动分配。 */
+export function phaseSecondsFor(phase: Phase, count: number): number {
+  return phase === 'speech' ? speechSecondsFor(count) : PHASE_SECONDS[phase]
+}
+
 function enterPhase(state: GameState, phase: Phase): void {
   state.phase = phase
-  const seconds = PHASE_SECONDS[phase]
+  const seconds = phaseSecondsFor(phase, state.count)
   state.phaseEndsAt = seconds > 0 ? Date.now() + seconds * 1000 : null
 }
 
@@ -157,7 +286,7 @@ function nextSpeech(state: GameState): void {
     return
   }
   state.speechIndex += 1
-  state.phaseEndsAt = Date.now() + PHASE_SECONDS.speech * 1000
+  state.phaseEndsAt = Date.now() + speechSecondsFor(state.count) * 1000
 }
 
 export interface VoteResult {
@@ -166,14 +295,16 @@ export interface VoteResult {
   passed: boolean
 }
 
-/** 公开给所有客户端的投票结果：只有合计票数，不包含任何人的单独投票。 */
+/** 公开给所有人的投票结果：票数合计和每位玩家投了什么同时公开。 */
 export interface VoteSummary {
   yesCount: number
   noCount: number
   passed: boolean
+  yes: number[]
+  no: number[]
 }
 
-/** 对局中公开的提案摘要：只有合计票数，绝不包含谁投了赞成或反对。 */
+/** 对局中公开的提案摘要：每次投票结束后立即公开逐人票型。 */
 export interface ProposalSummary {
   id: number
   round: number
@@ -182,9 +313,11 @@ export interface ProposalSummary {
   yesCount: number
   noCount: number
   passed: boolean
+  yes: number[]
+  no: number[]
 }
 
-/** 完整投票表只在终局后发给客户端，用于赛后复盘。 */
+/** 完整投票表：每次投票结束后即可查看，也用于赛后复盘。 */
 export interface ProposalRecord {
   id: number
   round: number
@@ -214,6 +347,8 @@ export interface MissionRecord {
 export interface GameState {
   code: string
   count: number
+  /** R-09：自定义角色牌组；null = 使用 BASE_DECKS 的标准配置。 */
+  roleDeck: RoleId[] | null
   phase: Phase
   round: number
   leader: number
@@ -232,6 +367,7 @@ export interface GameState {
   assassinTarget: number | null
   assassinHit: boolean | null
   winner: Camp | null
+  endReason: EndReason | null
   players: Player[]
 }
 
@@ -245,6 +381,8 @@ export interface RevealedRole {
 export interface ClientState {
   code: string
   count: number
+  /** R-09：公开的角色配置摘要与校验错误（绝不含座位分配）。 */
+  roleConfig: RoleConfigView
   phase: Phase
   round: number
   leader: number
@@ -263,6 +401,7 @@ export interface ClientState {
   assassinTarget: number | null
   assassinHit: boolean | null
   winner: Camp | null
+  endReason: EndReason | null
   players: Player[]
   revealedRoles: RevealedRole[] | null
 }
@@ -285,6 +424,7 @@ export function createRoom(code: string, count: number): GameState {
   return {
     code,
     count,
+    roleDeck: null,
     phase: 'lobby',
     round: 0,
     leader: 0,
@@ -303,6 +443,7 @@ export function createRoom(code: string, count: number): GameState {
     assassinTarget: null,
     assassinHit: null,
     winner: null,
+    endReason: null,
     players: Array.from({ length: count }, (_, seat) => ({
       seat,
       name: `玩家 ${seat + 1}`,
@@ -333,8 +474,10 @@ export function shuffle<T>(list: readonly T[]): T[] {
 /** 开局或同座再来一局。返回按座位排列的角色列表，角色只留在房主端。 */
 export function startGame(state: GameState): RoleId[] | null {
   if (state.phase !== 'lobby' && state.phase !== 'ended') return null
-  const deck = BASE_DECKS[state.count]
+  const custom = state.roleDeck ?? null
+  const deck = custom === null ? BASE_DECKS[state.count] : custom
   if (!deck || deck.length !== state.count) return null
+  if (custom !== null && roleDeckErrors(state.count, custom).length > 0) return null
   const roles = shuffle(deck)
   enterPhase(state, 'reveal')
   state.round = 1
@@ -353,6 +496,7 @@ export function startGame(state: GameState): RoleId[] | null {
   state.assassinTarget = null
   state.assassinHit = null
   state.winner = null
+  state.endReason = null
   state.players.forEach((player) => {
     player.ready = false
   })
@@ -384,12 +528,7 @@ export function chooseTeam(state: GameState, actor: number, seats: number[]): st
   state.voteResult = null
   state.votes = Array(state.count).fill(null)
   state.missionActions = Array(state.count).fill(null)
-  if (state.rejectCount >= 4) {
-    // 参考站规则：同一轮连续 4 次否决后，第 5 名队长的队伍直接执行任务。
-    enterPhase(state, 'mission')
-  } else {
-    enterPhase(state, 'vote')
-  }
+  enterPhase(state, 'vote')
   return null
 }
 
@@ -427,7 +566,7 @@ export function castVote(state: GameState, seat: number, approve: boolean, role?
       no: [...no],
       passed,
     })
-    // 只公开合计票型；所有人讨论后再由大屏把流程推进到任务或新队长。
+    // 逐人票型随 voteResult 同时公开；所有人讨论后再由大屏把流程推进到任务或新队长。
     enterPhase(state, 'discussion')
   }
   return null
@@ -442,6 +581,12 @@ export function continueAfterDiscussion(state: GameState): string | null {
     state.missionActions = Array(state.count).fill(null)
   } else {
     state.rejectCount += 1
+    if (state.rejectCount >= 5) {
+      state.winner = 'evil'
+      state.endReason = 'five_rejects'
+      enterPhase(state, 'ended')
+      return null
+    }
     state.leader = (state.leader + 1) % state.count
     state.team = []
     beginSpeech(state)
@@ -502,10 +647,12 @@ export function submitMission(
   if (evilWins >= 3) {
     enterPhase(state, 'ended')
     state.winner = 'evil'
+    state.endReason = 'evil_missions'
   } else if (goodWins >= 3) {
     enterPhase(state, 'assassination')
     state.assassinTarget = null
     state.assassinHit = null
+    state.endReason = null
   } else {
     state.round += 1
     state.leader = (state.leader + 1) % state.count
@@ -530,11 +677,12 @@ export function assassinate(
   roles: readonly RoleId[],
 ): string | null {
   if (state.phase !== 'assassination') return '现在不在刺杀阶段'
-  if (!isEvilRole(roles[actor])) return '只有邪恶阵营可以指认梅林'
+  if (roles[actor] !== 'assassin') return '只有刺客可以指认梅林'
   if (!Number.isInteger(target) || target < 0 || target >= state.count || target === actor) return '请选择另一位玩家'
   state.assassinTarget = target
   state.assassinHit = roles[target] === 'merlin'
   state.winner = state.assassinHit ? 'evil' : 'good'
+  state.endReason = state.assassinHit ? 'assassination' : 'good_survives'
   enterPhase(state, 'ended')
   return null
 }
@@ -596,6 +744,7 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
   return {
     code: state.code,
     count: state.count,
+    roleConfig: roleConfigOf(state),
     phase: state.phase,
     round: state.round,
     leader: state.leader,
@@ -607,6 +756,8 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
           yesCount: state.voteResult.yes.length,
           noCount: state.voteResult.no.length,
           passed: state.voteResult.passed,
+          yes: [...state.voteResult.yes],
+          no: [...state.voteResult.no],
         }
       : null,
     missionSubmittedCount: state.team.filter((member) => state.missionActions[member] !== null).length,
@@ -625,16 +776,15 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
       yesCount: item.yes.length,
       noCount: item.no.length,
       passed: item.passed,
+      yes: [...item.yes],
+      no: [...item.no],
     })),
-    fullVoteTable:
-      state.phase === 'ended'
-        ? state.proposalHistory.map((item) => ({
-            ...item,
-            team: [...item.team],
-            yes: [...item.yes],
-            no: [...item.no],
-          }))
-        : null,
+    fullVoteTable: state.proposalHistory.map((item) => ({
+      ...item,
+      team: [...item.team],
+      yes: [...item.yes],
+      no: [...item.no],
+    })),
     speechSeat: state.phase === 'speech' ? (state.speechOrder[state.speechIndex] ?? null) : null,
     speechPosition: state.phase === 'speech' ? state.speechIndex + 1 : 0,
     chatLog: state.chatLog.map((item) => ({ ...item })),
@@ -642,6 +792,7 @@ export function toClientState(state: GameState, roles?: readonly RoleId[] | null
     assassinTarget: state.assassinTarget,
     assassinHit: state.assassinHit,
     winner: state.winner,
+    endReason: state.endReason,
     players: state.players.map((player) => ({ ...player })),
     revealedRoles,
   }
@@ -657,51 +808,11 @@ export function toPlayerView(state: GameState, seat: number, roles: readonly Rol
   }
 }
 
-/** 倒计时到点后的兜底推进，由房主端计时器调用。 */
-export function timeoutAdvance(state: GameState, roles: readonly RoleId[]): boolean {
-  if (state.phase === 'speech') {
-    const seat = state.speechOrder[state.speechIndex]
-    if (seat === undefined) return false
-    return passSpeech(state, seat) === null
-  }
-  if (state.phase === 'vote') {
-    const pending = state.players.filter((player) => state.votes[player.seat] === null).map((player) => player.seat)
-    if (!pending.length) return false
-    for (const seat of pending) {
-      if (state.phase !== 'vote') break
-      const approve = voteRestrictionFor(roles[seat]) === 'approve'
-      castVote(state, seat, approve, roles[seat])
-    }
-    return true
-  }
-  if (state.phase === 'discussion') return continueAfterDiscussion(state) === null
-  if (state.phase === 'team') {
-    const leader = state.leader
-    const seats = [leader, ...state.players.map((player) => player.seat).filter((seat) => seat !== leader)].slice(
-      0,
-      missionSize(state),
-    )
-    return chooseTeam(state, leader, seats) === null
-  }
-  if (state.phase === 'mission') {
-    for (const seat of [...state.team]) {
-      if (state.phase !== 'mission') break
-      if (state.missionActions[seat] === null) submitMission(state, seat, 'success', isEvilRole(roles[seat]))
-    }
-    return true
-  }
-  if (state.phase === 'assassination') {
-    const actor = roles.findIndex((role) => isEvilRole(role))
-    if (actor < 0) return false
-    return assassinate(state, actor, (actor + 1) % state.count, roles) === null
-  }
-  if (state.phase === 'reveal') {
-    for (const player of state.players.filter((item) => !item.ready)) {
-      if (state.phase !== 'reveal') break
-      acknowledgeRole(state, player.seat)
-    }
-    return true
-  }
+/**
+ * 倒计时到点只提示房主暂停并加时，不再替任何玩家投票、组队或出任务牌。
+ * 保留旧导出仅为避免历史调用方编译失败：不会改动任何状态。
+ */
+export function timeoutAdvance(_state: GameState, _roles: readonly RoleId[]): boolean {
   return false
 }
 
@@ -732,7 +843,7 @@ export function phaseDescription(state: ClientState): string {
     return `投票${result.passed ? '通过' : '未通过'}：赞成 ${result.yesCount} · 反对 ${result.noCount}，请先讨论`
   }
   if (state.phase === 'mission') return `任务队员已提交 ${state.missionSubmittedCount} / ${state.team.length}`
-  if (state.phase === 'assassination') return '三次任务成功，邪恶阵营正在指认梅林'
+  if (state.phase === 'assassination') return '三次任务成功，刺客正在指认梅林'
   return state.winner === 'good' ? '好人阵营获胜' : '坏人阵营获胜'
 }
 
@@ -743,7 +854,7 @@ export function makeRoomCode(): string {
   return Array.from(bytes, (value) => letters[value % letters.length]).join('')
 }
 
-/** 在线阿瓦隆只有一个公共入口：不扫码，所有人进同一个等待桌。 */
+/** 旧版无邀请码入口的占位码；新牌桌使用 makeRoomCode() 生成自己的桌号。 */
 export const LOBBY_ROOM_CODE = 'LOBBY'
 
 export function hostPeerId(code: string): string {

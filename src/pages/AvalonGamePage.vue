@@ -16,6 +16,7 @@ defineProps<{ route: AppRoute }>()
     :room-code="route.code"
     :player-count="route.count"
     :solo="route.solo"
+    :self-play="route.selfPlay"
   />
   <AvalonSeatPage
     v-else-if="route.name === 'avalon-join'"

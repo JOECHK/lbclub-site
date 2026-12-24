@@ -2,7 +2,7 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'avalon-rules' }
   | { name: 'avalon-play' }
-  | { name: 'avalon-room'; code: string; count: number; solo: boolean }
+  | { name: 'avalon-room'; code: string; count: number; solo: boolean; selfPlay: boolean }
   | { name: 'avalon-join'; code: string }
 
 const COUNT_MIN = 5
@@ -23,17 +23,25 @@ export function parseRoute(rawHash: string): AppRoute {
   if (parts[0] !== 'avalon') return { name: 'home' }
   if (parts.length === 1) return { name: 'avalon-rules' }
   if (parts.length === 2 && parts[1] === 'play') return { name: 'avalon-play' }
-  // 不扫码、不输房间码：同一个入口直接找到正在开桌的大屏。
+  // 旧的无邀请码入口：只做兜底提示（新牌桌请用带邀请码的链接）。
   if (parts.length === 2 && parts[1] === 'join') return { name: 'avalon-join', code: 'LOBBY' }
   if (parts.length === 3 && parts[1] === 'room') {
     const code = parts[2].toUpperCase()
-    if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-room', code, count: parseCount(query.get('n')), solo: query.get('ai') === '1' }
+    if (/^[A-Z0-9]{4,10}$/.test(code)) {
+      return {
+        name: 'avalon-room',
+        code,
+        count: parseCount(query.get('n')),
+        solo: query.get('ai') === '1',
+        selfPlay: query.get('self') === '1',
+      }
+    }
   }
   if (parts.length === 3 && parts[1] === 'join') {
     const code = parts[2].toUpperCase()
     if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-join', code }
   }
-  // 旧版座位链接仍可当作普通邀请链接使用：同一个房间，扫码后自动分配空位。
+  // 旧版座位链接仍可当作普通邀请链接使用：同一个房间，点击入座后自动分配空位。
   if (parts.length === 4 && parts[1] === 'seat') {
     const code = parts[2].toUpperCase()
     if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-join', code }
