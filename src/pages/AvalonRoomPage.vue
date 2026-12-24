@@ -66,7 +66,7 @@ const connectingSeconds = ref(0)
 const nowMs = ref(Date.now())
 const connections = new Map<number, DataConnection>()
 const seatOwners = new Map<number, string>()
-const phoneSeatActive = ref(props.selfPlay === true)
+const phoneSeatActive = ref(props.selfPlay === true || props.solo === true)
 const inviteCopied = ref(false)
 
 const SLOW_CONNECT_SECONDS = 12
@@ -590,11 +590,12 @@ onBeforeUnmount(() => {
   <AvalonSeatPage
     v-show="phoneSeatActive"
     :room-code="room.code"
-    :embedded-host="true"
+    :embedded-host="!props.solo"
+    :auto-seat="props.solo === true"
     @exit="phoneSeatActive = false"
   />
   <div v-show="!phoneSeatActive" class="ag-page ag-room-page">
-    <AvalonTopBar label="ROOM SCREEN" />
+    <AvalonTopBar label="牌桌" />
 
     <main class="container ag-room">
       <div v-if="props.selfPlay" class="ag-phone-return-row">
@@ -635,7 +636,7 @@ onBeforeUnmount(() => {
       <template v-else>
         <header class="ag-room-head">
           <div>
-            <p class="section-index">在线牌桌 · 实时</p>
+            <p class="section-index">在线牌桌</p>
             <div class="ag-room-code">{{ connectedCount }}<span> / {{ room.count }} 已入座</span></div>
           </div>
           <div class="ag-room-status">
@@ -649,8 +650,7 @@ onBeforeUnmount(() => {
             >{{ timeExpired ? '时间到' : (secondsLeft <= 10 ? '最后 10 秒 · ' : '') + secondsLeft + ' 秒' }}</span>
             <span class="ag-sr-only" role="status" aria-live="polite">{{ timerAnnouncement }}</span>
             <p>{{ phaseDescription(clientState) }}</p>
-            <small>这里只显示公开信息 · 身份只在每位玩家的手机上</small>
-            <small v-if="botCount > 0">人机对局 · 1 名真人 + {{ botCount }} 个机器人</small>
+            <small v-if="botCount > 0">人机对局</small>
           </div>
         </header>
 
@@ -731,16 +731,11 @@ onBeforeUnmount(() => {
 
         <section v-if="room.phase === 'lobby'" class="ag-lobby">
           <div class="ag-section-copy">
-            <p class="ag-mini-index">01 / 等待入座</p>
+            <p class="ag-mini-index">等待入座</p>
             <h1>{{ connectedCount }} / {{ room.count }} 已入座</h1>
             <p class="ag-lobby-count-line">
               <strong v-if="remainingCount > 0">还差 {{ remainingCount }} 人</strong>
-              <strong v-else>人齐了，马上自动发牌</strong>
-              <span>· 人齐自动发牌</span>
-            </p>
-            <p>
-              把这张牌桌的邀请链接发给朋友，打开后点「点击入座」，系统会自动分配空位。
-              <strong>身份只出现在各自的手机上</strong>。
+              <strong v-else>人齐，准备发牌</strong>
             </p>
             <p class="ag-lobby-config"><strong>本桌配置：</strong>{{ avalonConfigSummary(room.count) }}</p>
 
@@ -772,14 +767,13 @@ onBeforeUnmount(() => {
                 <p v-if="roleConfig.errors.length" class="ag-role-errors" role="alert" data-testid="role-config-errors">
                   <span v-for="error in roleConfig.errors" :key="error">{{ error }}</span>
                 </p>
-                <p v-else class="ag-role-valid" data-testid="role-config-valid">配置合法，人齐后会自动发牌。</p>
+                <p v-else class="ag-role-valid" data-testid="role-config-valid">配置合法。</p>
                 <button type="button" class="btn btn-ghost ag-role-reset" data-testid="role-config-reset" @click="resetCustomRoleDeck">重置为标准配置</button>
               </div>
             </section>
           </div>
 
           <section class="ag-invite-share" aria-label="邀请朋友">
-            <p><strong>邀请朋友 · 只属于这张牌桌</strong>：复制下面的链接发给朋友，打开就是入座页。</p>
             <div class="ag-invite-share-row">
               <code>{{ inviteUrl }}</code>
               <button class="btn btn-ghost" type="button" @click="copyInvite">{{ inviteCopied ? '已复制 ✓' : '复制邀请链接' }}</button>
@@ -787,7 +781,7 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <p class="ag-reorder-hint">房主可在开局前用 ↑ / ↓ 调整玩家卡顺序，也就是座位顺序和之后的发言顺序。</p>
+          <p class="ag-reorder-hint">房主可在开局前调整座位顺序。</p>
 
           <div class="ag-invite-layout ag-lobby-layout">
             <div class="ag-invite-side">
@@ -802,7 +796,7 @@ onBeforeUnmount(() => {
                   <span class="ag-roster-avatar">{{ player.avatar }}</span>
                   <div>
                     <strong>{{ player.name }}</strong>
-                    <small>{{ player.isBot ? '人机玩家 · 已入座' : player.connected ? '手机已连接 · 已入座' : '空位 · 等一位玩家点击入座' }}</small>
+                    <small>{{ player.isBot ? '机器人' : player.connected ? '已入座' : '空位' }}</small>
                   </div>
                   <span class="ag-roster-controls">
                     <button type="button" class="ag-move-btn" :disabled="seat === 0" :aria-label="'把 ' + player.name + ' 上移一位'" @click="moveSeat(seat, -1)">↑</button>
@@ -812,9 +806,8 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="ag-lobby-actions">
-                <p>人齐自动发牌，身份只出现在各自手机上。</p>
                 <button class="btn btn-ghost ag-phone-seat-btn" type="button" @click="phoneSeatActive = true">
-                  就用这台手机入座（自己也要玩）
+                  用这台手机入座
                 </button>
               </div>
             </div>

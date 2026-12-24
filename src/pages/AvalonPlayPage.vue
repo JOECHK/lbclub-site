@@ -60,7 +60,7 @@ onMounted(() => {
 
 <template>
   <div class="ag-page">
-    <AvalonTopBar label="AVALON / LIVE" />
+    <AvalonTopBar label="阿瓦隆" />
 
     <main class="container ag-play">
       <section class="ag-quick-join" aria-label="直接入座">
@@ -80,8 +80,7 @@ onMounted(() => {
           <p class="ag-overline">阿瓦隆 · 标准版</p>
           <h1>阿瓦隆<span>在线牌桌</span></h1>
           <p class="ag-lead">
-            点开邀请链接，各自入座就能发牌。<br />
-            不用主持人，5–10 人围坐一桌。
+            5–10 人 · 点开邀请链接就能入座。
           </p>
         </div>
         <div class="ag-play-art" aria-hidden="true">
@@ -107,7 +106,6 @@ onMounted(() => {
           <div class="ag-panel-head">
             <p class="ag-mini-index">01 / 创建牌桌</p>
             <h2>开一张新牌桌</h2>
-            <p>选好人数，开一张牌桌。</p>
           </div>
 
           <fieldset class="ag-count-field">
@@ -149,8 +147,8 @@ onMounted(() => {
           <h2>怎么开局</h2>
           <ol class="ag-howto">
             <li><span>1</span><div><strong>开一张牌桌</strong><p>选 5–10 人，这一屏就是大家的公共牌桌。</p></div></li>
-            <li><span>2</span><div><strong>点击入座</strong><p>把开桌后出现的邀请链接发给朋友；每个人打开链接点「点击入座」就自动分配空位。人齐后自动发牌，身份只发到各自手机，不会出现在公共页面。</p></div></li>
-            <li><span>3</span><div><strong>按提示走完一夜</strong><p>看身份 → 轮流发言 → 组队 → 投票 → 出任务牌 → 刺杀，规则、倒计时和阶段提示都在手机上。</p></div></li>
+            <li><span>2</span><div><strong>点击入座</strong><p>把邀请链接发给朋友，打开后点「点击入座」。人齐自动发牌。</p></div></li>
+            <li><span>3</span><div><strong>按提示走完一夜</strong><p>看身份 → 发言 → 组队 → 投票 → 出任务牌 → 刺杀。</p></div></li>
           </ol>
           <div class="ag-guide-links">
             <a href="#/avalon">先读一遍规则手册 <span>↗</span></a>
@@ -164,8 +162,7 @@ onMounted(() => {
           <p class="ag-mini-index">03 / 和机器人玩</p>
           <h2>与机器人游戏</h2>
           <p>
-            一个人也能出牌。你坐 01 号位，其余 {{ selectedCount - 1 }} 个座位由人机玩家补齐：
-            它们会看身份、轮流发言、组队、投票、出任务牌，并在三次任务成功后参与指认梅林。
+            你坐 01 号位，其余 {{ selectedCount - 1 }} 个座位由机器人补齐。
           </p>
           <div class="ag-ai-points">
             <span><b>1</b> 名真人</span>
@@ -178,7 +175,6 @@ onMounted(() => {
           <button class="btn btn-ghost ag-ai-btn" type="button" @click="startBotGame">
             与 AI 对战 <span>→</span>
           </button>
-          <small>按上方选定的 {{ selectedCount }} 人局开始</small>
         </div>
       </section>
 

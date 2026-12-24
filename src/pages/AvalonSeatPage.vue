@@ -24,7 +24,7 @@ import {
 import { isHostMessage, type ClientAction } from '../avalon/protocol'
 import { ROLE_ART } from '../avalon/roleArt'
 
-const props = defineProps<{ roomCode: string; embeddedHost?: boolean }>()
+const props = defineProps<{ roomCode: string; embeddedHost?: boolean; autoSeat?: boolean }>()
 const emit = defineEmits<{ (event: 'exit'): void }>()
 
 const view = ref<PlayerView | null>(null)
@@ -364,7 +364,7 @@ function connect() {
       if (current !== peer) return
       connectionState.value = 'connected'
       connectionMessage.value = ''
-      if (view.value || seatRequested.value) sendJoin()
+      if (view.value || seatRequested.value || props.autoSeat) sendJoin()
     })
     dataConnection.on('data', (data: unknown) => {
       if (current === peer) handleHostMessage(data)
@@ -580,7 +580,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="ag-page ag-seat-page">
-    <AvalonTopBar label="MY SEAT" />
+    <AvalonTopBar label="我的座位" />
 
     <main class="container ag-seat-main">
       <nav class="ag-breadcrumb" aria-label="面包屑">
@@ -589,13 +589,12 @@ onBeforeUnmount(() => {
         <span aria-current="page">{{ client && client.phase !== 'ended' ? `座位 · 第 ${client.round} 轮` : '我的座位' }}</span>
       </nav>
       <div v-if="props.embeddedHost" class="ag-phone-host-bar">
-        <span>手机开桌模式 · 你同时是发起人</span>
+        <span>手机开桌</span>
         <button class="ag-small-btn" type="button" @click="emit('exit')">查看公共牌桌</button>
       </div>
       <section v-if="props.embeddedHost && (!client || client.phase === 'lobby')" class="ag-phone-invite">
-        <p>邀请朋友：把这个只属于这张牌桌的链接发给他们</p>
         <code>{{ inviteUrl }}</code>
-        <button class="ag-small-btn" type="button" @click="copyInvite">{{ inviteCopied ? '已复制 ✓' : '复制邀请链接' }}</button>
+        <button class="ag-small-btn" type="button" @click="copyInvite">{{ inviteCopied ? '已复制 ✓' : '复制链接' }}</button>
       </section>
 
       <header class="ag-seat-head">
@@ -621,7 +620,7 @@ onBeforeUnmount(() => {
           :aria-expanded="notesOpen"
           aria-controls="ag-seat-notes-panel"
           @click="notesOpen = !notesOpen"
-        >📝 私人笔记<span v-if="notedSeats" class="ag-note-count-badge">已记 {{ notedSeats }} 座</span></button>
+        >私人笔记<span v-if="notedSeats" class="ag-note-count-badge">已记 {{ notedSeats }} 座</span></button>
         <span class="ag-note-privacy">只存在这台手机 · 不上大屏</span>
       </div>
 
@@ -631,7 +630,7 @@ onBeforeUnmount(() => {
           <span>只存在这台手机，不上大屏</span>
           <button type="button" class="ag-small-btn" :disabled="notedSeats === 0" @click="clearNotes">清空笔记（换局时）</button>
         </div>
-        <p v-if="!notedSeats" class="ag-fineprint">给每个座位记个标记或一句话，换局可清空。</p>
+        <p v-if="!notedSeats" class="ag-fineprint">标记座位，换局清空。</p>
         <div v-for="{ player, seat } in orderedPlayers" :key="`note-${seat}`" class="ag-note-row">
           <div class="ag-note-who">
             <strong>{{ seatLabel(seat) }} · {{ player.name }}</strong><em v-if="seat === mySeat" class="ag-me-tag">你</em>
@@ -781,11 +780,9 @@ onBeforeUnmount(() => {
         </aside>
 
         <section v-if="client.phase === 'lobby'" class="ag-seat-section" aria-live="polite">
-          <p class="ag-mini-index">欢迎来到圆桌</p>
           <h1>你已入座，等其他人</h1>
           <p class="ag-stage-lead">
-            你的座位是 <strong>{{ seatLabel(mySeat) }} 号</strong> · 已入座 <strong>{{ seatedCount }} / {{ client.count }}</strong> 人。<br />
-            人齐后自动发牌，这里会显示只属于你的身份牌。
+            你的座位是 <strong>{{ seatLabel(mySeat) }} 号</strong> · 已入座 <strong>{{ seatedCount }} / {{ client.count }}</strong> 人
           </p>
           <p class="ag-lobby-config"><strong>本桌配置：</strong>{{ avalonConfigSummary(client.count) }}</p>
           <p class="ag-role-config-summary ag-seat-role-config" data-testid="seat-role-config-summary"><strong>角色配置：</strong>{{ client.roleConfig?.summary ?? '标准配置' }}</p>
@@ -796,7 +793,7 @@ onBeforeUnmount(() => {
               <button type="button" class="ag-small-btn" @click="saveName">保存</button>
             </div>
           </div>
-          <p class="ag-fineprint">别把手机递给别人看。身份只会出现在这台设备上。</p>
+          <p class="ag-fineprint">别把手机递给别人看。</p>
         </section>
 
         <section v-else-if="client.phase === 'reveal' && view?.role" class="ag-seat-section ag-role-reveal" aria-live="polite">
