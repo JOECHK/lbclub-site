@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import AvalonTopBar from '../components/AvalonTopBar.vue'
-import { PLAYER_ROWS, makeRoomCode } from '../avalon/engine'
+import { LOBBY_ROOM_CODE, PLAYER_ROWS, makeRoomCode } from '../avalon/engine'
 import { ROLE_ART } from '../avalon/roleArt'
 
 interface SavedInvite {
@@ -12,8 +12,11 @@ const selectedCount = ref(5)
 const savedInvite = ref<SavedInvite | null>(null)
 
 function createRoom() {
-  const code = makeRoomCode()
-  window.location.hash = `#/avalon/room/${code}?n=${selectedCount.value}`
+  window.location.hash = `#/avalon/room/${LOBBY_ROOM_CODE}?n=${selectedCount.value}`
+}
+
+function joinTable() {
+  window.location.hash = '#/avalon/join'
 }
 
 function startBotGame() {
@@ -23,7 +26,7 @@ function startBotGame() {
 
 function resumeInvite() {
   if (!savedInvite.value) return
-  window.location.hash = `#/avalon/join/${savedInvite.value.code}`
+  window.location.hash = '#/avalon/join'
 }
 
 onMounted(() => {
@@ -72,12 +75,23 @@ onMounted(() => {
         </div>
       </section>
 
+      <section class="ag-quick-join" aria-label="直接入座">
+        <div>
+          <p class="ag-mini-index">JOIN A TABLE / 直接入座</p>
+          <h2>已经有人开桌？</h2>
+          <p>不用扫码，也不用房间码。点一下「点击入座」，系统会自动找到正在等待的牌桌，给你分配一个空位。</p>
+        </div>
+        <button class="btn btn-primary ag-quick-join-btn" type="button" @click="joinTable">
+          点击入座 <span>→</span>
+        </button>
+      </section>
+
       <section class="ag-play-grid" aria-label="开始一局阿瓦隆">
         <article class="ag-panel ag-create-panel">
           <div class="ag-panel-head">
             <p class="ag-mini-index">01 / CREATE</p>
             <h2>开一个新房间</h2>
-            <p>选好人数，打开房间大屏。全桌共用一个邀请二维码，每位玩家扫码后自动分配一个空位。</p>
+            <p>选好人数，打开房间大屏。其他人打开同一页阿瓦隆，点「点击入座」就会自动分配一个空位。</p>
           </div>
 
           <fieldset class="ag-count-field">
@@ -106,7 +120,7 @@ onMounted(() => {
           </div>
 
           <button class="btn btn-primary ag-create-btn" type="button" @click="createRoom">
-            创建房间，打开大屏 <span>→</span>
+            开一张新桌，打开大屏 <span>→</span>
           </button>
           <p class="ag-fineprint">房间只存在于当前大屏和玩家手机之间，无需注册账号。</p>
         </article>
@@ -116,12 +130,12 @@ onMounted(() => {
           <h2>怎么开局</h2>
           <ol class="ag-howto">
             <li><span>1</span><div><strong>电脑开房间</strong><p>选 5–10 人，把房间大屏留在电脑上。</p></div></li>
-            <li><span>2</span><div><strong>扫码入座</strong><p>全桌只有一个邀请二维码，手机扫码后自动分配空位；身份只发到各自手机，不会出现在大屏上。</p></div></li>
+            <li><span>2</span><div><strong>点击入座</strong><p>所有人打开同一个阿瓦隆页面，点「点击入座」就自动分配空位；人齐后自动发牌，身份只发到各自手机，不会出现在大屏上。</p></div></li>
             <li><span>3</span><div><strong>按提示走完一夜</strong><p>看身份 → 轮流发言 → 组队 → 投票 → 出任务牌 → 刺杀，规则、倒计时和阶段提示都在手机上。</p></div></li>
           </ol>
           <div class="ag-guide-links">
             <a href="#/avalon">先读一遍规则手册 <span>↗</span></a>
-            <button v-if="savedInvite" type="button" @click="resumeInvite">回到上次的房间 {{ savedInvite.code }} →</button>
+            <button v-if="savedInvite" type="button" @click="resumeInvite">进入正在开桌的牌桌 →</button>
           </div>
         </article>
       </section>

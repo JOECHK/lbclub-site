@@ -20,7 +20,7 @@ export function countBots(state: GameState): number {
 }
 
 /**
- * 在等待大厅里补人机：从最后一席往前填，给把守 01 号位的真人和邀请二维码留出入座空位。
+ * 在等待大厅里补人机：从最后一席往前填，给把守 01 号位的真人留出入座空位。
  * 只改大厅里的公开座位信息，不发牌、不碰身份。
  */
 export function addBots(state: GameState, amount: number): number {

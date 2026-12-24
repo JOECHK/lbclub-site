@@ -162,14 +162,6 @@ function scrollToId(id: string) {
             <button class="btn btn-primary" type="button" @click="scrollToId('avalon-intro')">
               从头看起 <span>↓</span>
             </button>
-            <a
-              class="btn btn-ghost"
-              href="https://avalon-game.com/zh-cn/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              上参考站试一局 <span>↗</span>
-            </a>
           </div>
           <dl class="avalon-stats">
             <div><dt>人数</dt><dd>5–10<small>人</small></dd></div>

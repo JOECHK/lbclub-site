@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Peer from 'peerjs'
 import type { DataConnection } from 'peerjs'
 import AvalonTopBar from '../components/AvalonTopBar.vue'
-import SeatQr from '../components/SeatQr.vue'
 import {
   PHASE_LABEL,
   acknowledgeRole,
@@ -14,7 +13,6 @@ import {
   createRoom,
   getPlayerRow,
   hostPeerId,
-  inviteLink,
   isEvilRole,
   missionSize,
   passSpeech,
@@ -44,12 +42,21 @@ let peer: Peer | null = null
 let disposed = false
 let botTimer: number | null = null
 let clockTimer: number | null = null
+let peerWatchdog: number | null = null
+let peerRetryTimer: number | null = null
+let autoStartTimer: number | null = null
+let peerAttemptAt = 0
+let peerReadyOnce = false
+const connectingSeconds = ref(0)
 const nowMs = ref(Date.now())
 const connections = new Map<number, DataConnection>()
 const seatOwners = new Map<number, string>()
 
-const inviteUrl = computed(() => inviteLink(room.value.code))
+const SLOW_CONNECT_SECONDS = 12
+const HOST_WATCHDOG_MS = 20000
+
 const connectedCount = computed(() => room.value.players.filter((player) => player.connected).length)
+const remainingCount = computed(() => Math.max(0, room.value.count - connectedCount.value))
 const readyCount = computed(() => room.value.players.filter((player) => player.ready).length)
 const allConnected = computed(() => room.value.players.every((player) => player.connected))
 const botCount = computed(() => countBots(room.value))
@@ -98,7 +105,7 @@ function seatNames(seats: number[]): string {
 }
 
 function peerErrorText(type: string | undefined): string {
-  if (type === 'unavailable-id') return '房间码冲突：已有主持大屏在使用这个房间。请返回重新开一个房间。'
+  if (type === 'unavailable-id') return '已经有一张牌桌在开了。请直接点「点击入座」；若要换桌，请先关掉原来的大屏再重试。'
   if (type === 'browser-incompatible') return '当前浏览器不支持 WebRTC，请换用新版 Chrome 或 Edge。'
   if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
     return '信令服务暂时连不上。请检查网络后刷新本页。'
@@ -155,6 +162,7 @@ function dropConnection(conn: DataConnection) {
   connections.delete(seat)
   room.value.players[seat].connected = false
   room.value.players[seat].ready = false
+  clearAutoStart()
   broadcast()
 }
 
@@ -168,11 +176,11 @@ function acceptJoin(conn: DataConnection, action: Extract<ClientAction, { type: 
     typeof action.room !== 'string' ||
     action.room.toUpperCase() !== room.value.code
   ) {
-    sendError(conn, '房间码无效，请重新扫描房间大屏上的邀请二维码。')
+    sendError(conn, '这张牌桌的信息不匹配，请刷新页面后重试。')
     return
   }
   if (typeof action.clientId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(action.clientId)) {
-    sendError(conn, '入座请求无效，请刷新页面后重新扫码。')
+    sendError(conn, '入座请求无效，请刷新页面后重试。')
     return
   }
 
@@ -198,6 +206,7 @@ function acceptJoin(conn: DataConnection, action: Extract<ClientAction, { type: 
     room.value.players[seat].name = cleanName(action.name, seat)
   }
   broadcast()
+  if (allConnected.value && room.value.phase === 'lobby') scheduleAutoStart()
 }
 
 function handleData(conn: DataConnection, raw: unknown) {
@@ -208,7 +217,7 @@ function handleData(conn: DataConnection, raw: unknown) {
   }
   const seat = seatForConnection(conn)
   if (seat < 0) {
-    sendError(conn, '请先扫描房间大屏上的邀请二维码入座。')
+    sendError(conn, '请先点击「点击入座」按钮入座。')
     return
   }
 
@@ -246,26 +255,133 @@ function handleData(conn: DataConnection, raw: unknown) {
 }
 
 function startHost() {
-  peer = new Peer(hostPeerId(room.value.code), { debug: 0 })
-  peer.on('open', () => {
-    if (!disposed) peerStatus.value = 'ready'
+  if (disposed) return
+  clearPeerWatchdog()
+  clearPeerRetry()
+  peerAttemptAt = Date.now()
+  connectingSeconds.value = 0
+  const current = new Peer(hostPeerId(room.value.code), { debug: 0 })
+  peer = current
+  current.on('open', () => {
+    if (current !== peer || disposed) return
+    peerReadyOnce = true
+    peerStatus.value = 'ready'
+    peerMessage.value = ''
+    clearPeerWatchdog()
+    broadcast()
   })
-  peer.on('connection', (conn) => {
+  current.on('connection', (conn) => {
     conn.on('data', (data: unknown) => handleData(conn, data))
     conn.on('close', () => dropConnection(conn))
     conn.on('error', () => dropConnection(conn))
   })
-  peer.on('error', (error) => {
-    if (disposed) return
+  current.on('error', (error) => {
+    if (current !== peer || disposed) return
+    if (peerReadyOnce && (error.type === 'network' || error.type === 'socket-error' || error.type === 'socket-closed' || error.type === 'server-error')) {
+      // 已经连上过的房间只是信令掉线：保持现有桌面状态，让 PeerJS 自己重连，稍后刷新座位。
+      reconnectHostSoon()
+      return
+    }
     peerStatus.value = 'error'
     peerMessage.value = peerErrorText(error.type)
+    clearPeerWatchdog()
+    if (error.type !== 'browser-incompatible') schedulePeerRetry()
   })
-  peer.on('disconnected', () => {
-    if (!disposed) peer?.reconnect()
+  current.on('disconnected', () => {
+    if (current !== peer || disposed) return
+    try {
+      current.reconnect()
+    } catch {
+      reconnectHostSoon()
+    }
   })
+  // A stalled broker (common on flaky mobile networks) never fires anything: after a long wait,
+  // retry with a fresh Peer instead of leaving the room screen frozen on “正在点亮圆桌…” forever.
+  peerWatchdog = window.setTimeout(() => {
+    peerWatchdog = null
+    if (disposed || current !== peer || peerStatus.value === 'ready') return
+    restartHost()
+  }, HOST_WATCHDOG_MS)
+}
+
+function reconnectHostSoon() {
+  if (disposed || peerWatchdog !== null) return
+  peerWatchdog = window.setTimeout(() => {
+    peerWatchdog = null
+    if (disposed) return
+    restartHost()
+  }, 2500)
+}
+
+function clearPeerWatchdog() {
+  if (peerWatchdog !== null) {
+    window.clearTimeout(peerWatchdog)
+    peerWatchdog = null
+  }
+}
+
+function clearPeerRetry() {
+  if (peerRetryTimer !== null) {
+    window.clearTimeout(peerRetryTimer)
+    peerRetryTimer = null
+  }
+}
+
+function schedulePeerRetry() {
+  clearPeerRetry()
+  // 首次连信令服务失败也别让整个房间就此报废：停 2.5 秒换一条新连接自动再试。
+  peerRetryTimer = window.setTimeout(() => {
+    peerRetryTimer = null
+    if (!disposed) restartHost()
+  }, 2500)
+}
+
+function restartHost() {
+  if (disposed) return
+  clearPeerWatchdog()
+  clearAutoStart()
+  for (const conn of connections.values()) {
+    try {
+      conn.close()
+    } catch {
+      // 关闭旧连接只是清理，失败无关紧要。
+    }
+  }
+  connections.clear()
+  // 旧连接没了，座位要先标为空位，别人才能重新占座。
+  for (const player of room.value.players) {
+    if (!player.isBot) player.connected = false
+  }
+  try {
+    peer?.destroy()
+  } catch {
+    // 旧 Peer 已经坏掉时 destroy 也可能抛错。
+  }
+  peer = null
+  peerStatus.value = 'starting'
+  peerMessage.value = ''
+  startHost()
+}
+
+function clearAutoStart() {
+  if (autoStartTimer !== null) {
+    window.clearTimeout(autoStartTimer)
+    autoStartTimer = null
+  }
+}
+
+function scheduleAutoStart() {
+  if (disposed || autoStartTimer !== null) return
+  if (!allConnected.value || room.value.phase !== 'lobby') return
+  autoStartTimer = window.setTimeout(() => {
+    autoStartTimer = null
+    if (disposed || !allConnected.value || room.value.phase !== 'lobby') return
+    beginGame()
+  }, 700)
 }
 
 function beginGame() {
+  clearAutoStart()
   if (!allConnected.value) return
   const dealt = startGame(room.value)
   if (!dealt) return
@@ -290,6 +406,9 @@ function playAgain() {
 
 function tickPhaseClock() {
   nowMs.value = Date.now()
+  if (peerStatus.value === 'starting' && peerAttemptAt > 0) {
+    connectingSeconds.value = Math.max(0, Math.floor((nowMs.value - peerAttemptAt) / 1000))
+  }
   if (disposed || roles.value.length === 0 || room.value.phaseEndsAt === null) return
   if (nowMs.value >= room.value.phaseEndsAt) {
     if (timeoutAdvance(room.value, roles.value)) broadcast()
@@ -303,6 +422,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  clearPeerWatchdog()
+  clearPeerRetry()
+  clearAutoStart()
   if (botTimer !== null) {
     window.clearTimeout(botTimer)
     botTimer = null
@@ -327,21 +449,29 @@ onBeforeUnmount(() => {
         <p class="ag-spinner">◌</p>
         <p class="section-index">CONNECTING THE ROUND TABLE</p>
         <h1>正在点亮圆桌…</h1>
-        <p>正在建立房间大屏，请稍等。</p>
+        <p v-if="connectingSeconds < SLOW_CONNECT_SECONDS">正在建立房间大屏，请稍等。</p>
+        <template v-else>
+          <p>还是连不上房间服务（已等 {{ connectingSeconds }} 秒）。可以继续等待，或者点下面的按钮重试一次。</p>
+          <button class="btn btn-primary" type="button" @click="restartHost">重新连接 <span>→</span></button>
+        </template>
       </section>
 
       <section v-else-if="peerStatus === 'error'" class="ag-center-card ag-error-card">
         <p class="section-index">ROOM OFFLINE</p>
         <h1>房间没能启动</h1>
         <p>{{ peerMessage }}</p>
-        <a class="btn btn-primary" href="#/avalon/play">返回重新创建 <span>→</span></a>
+        <p class="ag-retry-note">系统会每隔几秒自动重连，也可以点下面的按钮马上重试。</p>
+        <p class="ag-error-actions">
+          <button class="btn btn-primary" type="button" @click="restartHost">重试一次 <span>→</span></button>
+          <a class="btn" href="#/avalon/play">返回重新创建</a>
+        </p>
       </section>
 
       <template v-else>
         <header class="ag-room-head">
           <div>
-            <p class="section-index">ROOM CODE / 给玩家看</p>
-            <div class="ag-room-code">{{ room.code }}</div>
+            <p class="section-index">LIVE TABLE / 在线牌桌</p>
+            <div class="ag-room-code">{{ connectedCount }}<span> / {{ room.count }} 已入座</span></div>
           </div>
           <div class="ag-room-status">
             <span class="ag-phase-chip">{{ PHASE_LABEL[room.phase] }}</span>
@@ -390,25 +520,25 @@ onBeforeUnmount(() => {
         <section v-if="room.phase === 'lobby'" class="ag-lobby">
           <div class="ag-section-copy">
             <p class="ag-mini-index">01 / LOBBY</p>
-            <h1>一个二维码，全桌扫码入座</h1>
+            <h1>不用扫码，点一下就能入座</h1>
             <p>
-              把这个二维码留在电脑大屏上。每位玩家用自己的手机扫同一个码，系统会按扫码顺序自动分配空位。
-              全部入座后就开始发牌，<strong>身份只会出现在各自的手机上</strong>。
+              所有人打开同一个阿瓦隆页面，点「点击入座」。系统会自动识别空位、分配座位，并实时显示已入座人数；
+              <strong>人齐就自动发牌，身份只会出现在各自的手机上</strong>。
             </p>
           </div>
 
           <div class="ag-invite-layout">
-            <article class="ag-invite-card">
-              <p class="ag-invite-label">ROOM INVITE · 全桌共用一个码</p>
-              <SeatQr :value="inviteUrl" :size="300" />
-              <p class="ag-invite-code"><span>房间码</span><strong>{{ room.code }}</strong></p>
-              <p class="ag-invite-hint">手机相机扫一扫 · 自动分配空位</p>
+            <article class="ag-invite-card ag-direct-card">
+              <p class="ag-invite-label">NO SCAN · 直接入座</p>
+              <div class="ag-direct-count"><strong>{{ connectedCount }}</strong><span>/ {{ room.count }} 已入座</span></div>
+              <p v-if="remainingCount > 0" class="ag-invite-hint">还差 {{ remainingCount }} 人 · 人齐自动发牌</p>
+              <p v-else class="ag-invite-hint">人齐了，马上自动发牌</p>
             </article>
 
             <div class="ag-invite-side">
               <div class="ag-invite-head">
                 <strong>已入座 {{ connectedCount }} / {{ room.count }}</strong>
-                <span>先扫先占座，满员即开局</span>
+                <span>自动识别人数 · 人齐自动开始</span>
               </div>
               <div class="ag-invite-roster">
                 <article
@@ -421,23 +551,22 @@ onBeforeUnmount(() => {
                   <span class="ag-roster-avatar">{{ player.avatar }}</span>
                   <div>
                     <strong>{{ player.name }}</strong>
-                    <small>{{ player.isBot ? '人机玩家 · 已入座' : player.connected ? '手机已连接 · 已入座' : '空位 · 等一位玩家扫码' }}</small>
+                    <small>{{ player.isBot ? '人机玩家 · 已入座' : player.connected ? '手机已连接 · 已入座' : '空位 · 等一位玩家点击入座' }}</small>
                   </div>
                   <b class="ag-roster-badge">{{ player.isBot ? '人机' : player.connected ? '已入座' : '空位' }}</b>
                 </article>
               </div>
 
               <div class="ag-lobby-actions">
-                <p>已入座 <strong>{{ connectedCount }} / {{ room.count }}</strong></p>
-                <button class="btn btn-primary" type="button" :disabled="!allConnected" @click="beginGame">
-                  开始发牌 <span>→</span>
-                </button>
+                <p v-if="remainingCount > 0">还差 <strong>{{ remainingCount }}</strong> 人 · 人齐自动开始</p>
+                <p v-else>人齐了，自动发牌中…</p>
+                <span class="ag-auto-badge">AUTO START</span>
               </div>
             </div>
           </div>
 
           <p class="ag-fineprint">
-            基础局 · {{ room.count }} 人 · 点击“开始发牌”后，每位玩家的手机会出现一张只有自己看得见的身份牌。
+            基础局 · {{ room.count }} 人 · 人齐后自动发牌，每位玩家的手机会出现一张只有自己看得见的身份牌。
           </p>
         </section>
 

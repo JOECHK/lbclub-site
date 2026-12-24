@@ -23,6 +23,8 @@ export function parseRoute(rawHash: string): AppRoute {
   if (parts[0] !== 'avalon') return { name: 'home' }
   if (parts.length === 1) return { name: 'avalon-rules' }
   if (parts.length === 2 && parts[1] === 'play') return { name: 'avalon-play' }
+  // 不扫码、不输房间码：同一个入口直接找到正在开桌的大屏。
+  if (parts.length === 2 && parts[1] === 'join') return { name: 'avalon-join', code: 'LOBBY' }
   if (parts.length === 3 && parts[1] === 'room') {
     const code = parts[2].toUpperCase()
     if (/^[A-Z0-9]{4,10}$/.test(code)) return { name: 'avalon-room', code, count: parseCount(query.get('n')), solo: query.get('ai') === '1' }
@@ -41,7 +43,7 @@ export function parseRoute(rawHash: string): AppRoute {
 
 export function routeTitle(route: AppRoute): string {
   if (route.name === 'avalon-room') return `阿瓦隆 · 房间 ${route.code} | LBCLUB`
-  if (route.name === 'avalon-join') return `阿瓦隆 · 加入房间 ${route.code} | LBCLUB`
+  if (route.name === 'avalon-join') return route.code === 'LOBBY' ? '阿瓦隆 · 点击入座 | LBCLUB' : `阿瓦隆 · 加入房间 ${route.code} | LBCLUB`
   if (route.name === 'avalon-play' || route.name === 'avalon-rules') return '阿瓦隆 · 桌游规则 | LBCLUB'
   return 'LBCLUB · 个人站'
 }

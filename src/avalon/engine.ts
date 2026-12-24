@@ -718,7 +718,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
 }
 
 export function phaseDescription(state: ClientState): string {
-  if (state.phase === 'lobby') return '等待所有玩家扫码入座'
+  if (state.phase === 'lobby') return '等待所有玩家入座'
   if (state.phase === 'reveal') return '每位玩家只在手机上查看自己的身份'
   if (state.phase === 'speech') {
     const seat = state.speechSeat
@@ -742,6 +742,9 @@ export function makeRoomCode(): string {
   globalThis.crypto.getRandomValues(bytes)
   return Array.from(bytes, (value) => letters[value % letters.length]).join('')
 }
+
+/** 在线阿瓦隆只有一个公共入口：不扫码，所有人进同一个等待桌。 */
+export const LOBBY_ROOM_CODE = 'LOBBY'
 
 export function hostPeerId(code: string): string {
   return `lbc-avalon-v1-${code.toLowerCase()}`

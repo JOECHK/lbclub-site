@@ -161,6 +161,19 @@
   border-color: rgba(255, 119, 119, 0.45);
 }
 
+.ag-error-actions,
+.ag-center-card .ag-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.ag-center-card .ag-error-actions a {
+  text-decoration: none;
+}
+
 /* ── Avalon play / create-room landing ──────────────────────── */
 .ag-play {
   padding-top: clamp(50px, 8vw, 96px);
@@ -1349,6 +1362,106 @@
 
   .ag-pick-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 无扫码时代：全站一个入口，点一下入座 · 人齐自动发牌 */
+.ag-quick-join {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin-top: 30px;
+  padding: 24px 30px;
+  border: 1px solid rgba(226, 183, 102, 0.34);
+  border-radius: 20px;
+  background: linear-gradient(110deg, rgba(226, 183, 102, 0.12), rgba(20, 15, 39, 0.5));
+}
+
+.ag-quick-join .ag-mini-index {
+  margin: 0 0 4px;
+  font-size: 11px;
+}
+
+.ag-quick-join h2 {
+  margin: 0;
+  font-family: var(--av-serif);
+  font-size: clamp(24px, 3vw, 36px);
+  letter-spacing: 0.03em;
+}
+
+.ag-quick-join > div > p:last-child {
+  max-width: 760px;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.ag-quick-join-btn {
+  flex: 0 0 auto;
+  min-width: 190px;
+  text-align: center;
+}
+
+.ag-room-code span {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.2em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.ag-direct-card {
+  justify-content: center;
+  gap: 14px;
+  min-height: 320px;
+}
+
+.ag-direct-count {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--accent);
+}
+
+.ag-direct-count strong {
+  font-family: var(--mono);
+  font-size: 96px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.ag-direct-count span {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 16px;
+  letter-spacing: 0.08em;
+}
+
+.ag-auto-badge {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+}
+
+.ag-take-seat-btn {
+  margin-top: 18px;
+  min-width: 220px;
+  text-align: center;
+}
+
+@media (max-width: 800px) {
+  .ag-quick-join {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 22px 20px;
+  }
+
+  .ag-quick-join-btn {
+    width: 100%;
   }
 }
 

@@ -16,8 +16,10 @@ const props = defineProps<{ roomCode: string }>()
 
 const view = ref<PlayerView | null>(null)
 const connectionState = ref<'connecting' | 'connected' | 'reconnecting' | 'waiting' | 'error'>('connecting')
-const connectionMessage = ref('正在连接房主…')
+const connectionMessage = ref('正在寻找牌桌…')
 const notice = ref('')
+const seating = ref(false)
+const seatRequested = ref(false)
 const yourName = ref('')
 const selectedTeam = ref<number[]>([])
 const selectedTarget = ref<number | null>(null)
@@ -30,11 +32,13 @@ let nameTouched = false
 let peer: Peer | null = null
 let conn: DataConnection | null = null
 let retryTimer: number | null = null
+let stallTimer: number | null = null
 let disposed = false
 
 const client = computed(() => view.value?.state ?? null)
 const mySeat = computed(() => view.value?.seat ?? -1)
 const myPlayer = computed(() => client.value?.players[mySeat.value] ?? null)
+const seatedCount = computed(() => client.value?.players.filter((player) => player.connected).length ?? 0)
 const knowledgeLists = computed(() => view.value?.role?.knowledge.filter((item) => item.seats.length > 0) ?? [])
 const isLeader = computed(() => client.value?.phase === 'team' && client.value.leader === mySeat.value)
 const requiredTeam = computed(() => {
@@ -60,8 +64,8 @@ const roundChat = computed(() => {
 })
 
 const connectionText = computed(() => {
-  if (connectionState.value === 'connected') return '已连接房主'
-  if (connectionState.value === 'waiting') return '等待房间开机'
+  if (connectionState.value === 'connected') return '已连接牌桌'
+  if (connectionState.value === 'waiting') return '等待牌桌开张'
   if (connectionState.value === 'error') return '连接失败'
   if (connectionState.value === 'reconnecting') return '重新连接中…'
   return '正在入座…'
@@ -113,12 +117,15 @@ function handleHostMessage(raw: unknown) {
   if (!isHostMessage(raw)) return
   if (raw.type === 'error') {
     notice.value = raw.message
+    seating.value = false
+    if (!view.value) seatRequested.value = false
     return
   }
   view.value = raw.view
   connectionState.value = 'connected'
   connectionMessage.value = ''
   notice.value = ''
+  seating.value = false
   if (!nameTouched && !yourName.value) {
     yourName.value = raw.view.state.players[raw.view.seat]?.name ?? ''
   }
@@ -131,6 +138,30 @@ function scheduleReconnect() {
     connect()
   }, 1600)
 }
+
+function sendJoin() {
+  if (!conn || !conn.open) return
+  seating.value = true
+  conn.send({
+    type: 'join',
+    room: props.roomCode,
+    clientId: ensureClientId(),
+    name: yourName.value.trim() || undefined,
+  } satisfies ClientAction)
+}
+
+function takeSeat() {
+  seatRequested.value = true
+  sendJoin()
+}
+
+const SLOW_CONNECT_SECONDS = 8
+const connectStartedAt = ref(0)
+const connectingSeconds = computed(() => {
+  void nowMs.value
+  if (connectionState.value === 'connected' || !connectStartedAt.value) return 0
+  return Math.max(0, Math.floor((Date.now() - connectStartedAt.value) / 1000))
+})
 
 function connect() {
   if (disposed) return
@@ -146,8 +177,10 @@ function connect() {
     }
   }
   conn = null
+  seating.value = false
+  connectStartedAt.value = Date.now()
   connectionState.value = view.value ? 'reconnecting' : 'connecting'
-  if (!view.value) connectionMessage.value = '正在连接房主，请保持这个页面打开…'
+  if (!view.value) connectionMessage.value = '正在寻找牌桌，请保持这个页面打开…'
 
   const current = new Peer({ debug: 0 })
   peer = current
@@ -159,18 +192,14 @@ function connect() {
       if (current !== peer) return
       connectionState.value = 'connected'
       connectionMessage.value = ''
-      dataConnection.send({
-        type: 'join',
-        room: props.roomCode,
-        clientId: ensureClientId(),
-        name: yourName.value.trim() || undefined,
-      } satisfies ClientAction)
+      if (view.value || seatRequested.value) sendJoin()
     })
     dataConnection.on('data', (data: unknown) => {
       if (current === peer) handleHostMessage(data)
     })
     dataConnection.on('close', () => {
       if (current !== peer) return
+      seating.value = false
       connectionState.value = 'reconnecting'
       connectionMessage.value = '与房主的连接断开了，正在重连…'
       scheduleReconnect()
@@ -186,7 +215,7 @@ function connect() {
     if (current !== peer || disposed) return
     if (error.type === 'peer-unavailable') {
       connectionState.value = 'waiting'
-      connectionMessage.value = '还没找到这个房间。请确认房主大屏开着，正在自动重试…'
+      connectionMessage.value = '还没找到开着的牌桌。请确认大屏已经打开，正在自动重试…'
     } else if (error.type === 'browser-incompatible') {
       connectionState.value = 'error'
       connectionMessage.value = '当前浏览器不支持 WebRTC，请换用新版 Chrome 或 Edge。'
@@ -294,10 +323,16 @@ onMounted(() => {
   clockTimer = window.setInterval(() => {
     nowMs.value = Date.now()
   }, 250)
+  // 如果 PeerJS 一直卡在“正在入座”，每隔 12 秒换一个新的信令连接再试一次。
+  stallTimer = window.setInterval(() => {
+    if (disposed || connectionState.value === 'connected') return
+    if (connectStartedAt.value && Date.now() - connectStartedAt.value > 12000) connect()
+  }, 4000)
 })
 
 onBeforeUnmount(() => {
   disposed = true
+  if (stallTimer !== null) window.clearInterval(stallTimer)
   if (retryTimer !== null) window.clearTimeout(retryTimer)
   if (clockTimer !== null) window.clearInterval(clockTimer)
   conn?.close()
@@ -313,8 +348,8 @@ onBeforeUnmount(() => {
     <main class="container ag-seat-main">
       <header class="ag-seat-head">
         <div>
-          <span class="ag-seat-pill">{{ mySeat >= 0 ? '座位 ' + seatLabel(mySeat) : '正在分配座位' }}</span>
-          <p>房间 {{ roomCode }} · {{ connectionText }}</p>
+          <span class="ag-seat-pill">{{ mySeat >= 0 ? '座位 ' + seatLabel(mySeat) : connectionState === 'connected' ? '等待点击入座' : '正在寻找牌桌' }}</span>
+          <p>在线牌桌 · {{ connectionText }}</p>
         </div>
         <span class="ag-connection-dot" :class="connectionState"></span>
         <span v-if="secondsLeft !== null" class="ag-seat-timer" :class="{ 'ag-timer-low': secondsLeft <= 10 }">⏱ {{ secondsLeft }}s</span>
@@ -323,15 +358,33 @@ onBeforeUnmount(() => {
       <p v-if="notice" class="ag-notice" role="status">{{ notice }}</p>
 
       <section v-if="!client" class="ag-center-card">
-        <p class="ag-spinner">◌</p>
-        <p class="section-index">TAKING YOUR SEAT</p>
-        <h1>正在入座…</h1>
-        <p>{{ connectionMessage }}</p>
-        <button v-if="connectionState === 'error'" class="btn btn-primary" type="button" @click="connect">重新连接</button>
+        <template v-if="connectionState === 'connected'">
+          <p class="section-index">ONE CLICK TO YOUR SEAT</p>
+          <h1>点击入座</h1>
+          <p>找到正在等待的牌桌了。点一下，系统会自动分配一个空位。</p>
+          <button class="btn btn-primary ag-take-seat-btn" type="button" :disabled="seating" @click="takeSeat">
+            {{ seating ? '正在入座…' : '点击入座 →' }}
+          </button>
+        </template>
+        <template v-else>
+          <p class="ag-spinner">◌</p>
+          <p class="section-index">FINDING A TABLE</p>
+          <h1>正在找桌…</h1>
+          <p>{{ connectionMessage }}</p>
+          <p v-if="connectingSeconds >= SLOW_CONNECT_SECONDS">已等 {{ connectingSeconds }} 秒，网络有点慢。连接会自动重试，也可以点下面的按钮马上重试。</p>
+          <button
+            v-if="connectionState === 'error' || connectingSeconds >= SLOW_CONNECT_SECONDS"
+            class="btn btn-primary"
+            type="button"
+            @click="connect"
+          >
+            {{ connectionState === 'error' ? '重新连接' : '马上重试' }}
+          </button>
+        </template>
       </section>
 
       <template v-else>
-        <div v-if="connectionState !== 'connected'" class="ag-reconnect-banner">{{ connectionMessage || '正在重新连接房主…' }}</div>
+        <div v-if="connectionState !== 'connected'" class="ag-reconnect-banner">{{ connectionMessage || '正在重新连接牌桌…' }}</div>
 
         <aside
           v-if="view?.role && client.phase !== 'lobby'"
@@ -362,10 +415,10 @@ onBeforeUnmount(() => {
 
         <section v-if="client.phase === 'lobby'" class="ag-seat-section">
           <p class="ag-mini-index">WELCOME TO THE ROUND TABLE</p>
-          <h1>你已入座，等房主开始</h1>
+          <h1>你已入座，等其他人</h1>
           <p class="ag-stage-lead">
-            你的座位是 <strong>{{ seatLabel(mySeat) }} 号</strong> · 本局 {{ client.count }} 人。<br />
-            房主点击“开始发牌”后，这里会显示只属于你的身份牌。
+            你的座位是 <strong>{{ seatLabel(mySeat) }} 号</strong> · 已入座 <strong>{{ seatedCount }} / {{ client.count }}</strong> 人。<br />
+            人齐后自动发牌，这里会显示只属于你的身份牌。
           </p>
           <div class="ag-name-row">
             <label for="ag-seat-name">你的称呼</label>
